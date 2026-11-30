@@ -25,7 +25,9 @@ import gfmNestedTaskListAdf from "./fixtures/gfm-nested-task-list.json" with {
 import adfPassthroughAdf from "./fixtures/adf-passthrough.json" with {
   type: "json",
 };
-import inlineAdfElementsAdf from "./fixtures/inline-adf-elements.json" with { type: "json" };
+import inlineAdfElementsAdf from "./fixtures/inline-adf-elements.json" with {
+  type: "json",
+};
 
 const test = anyTest as unknown as TestFn<void>;
 
@@ -371,8 +373,24 @@ test("ordered list with triple-digit items (99 and 100)", (t) => {
         type: "orderedList",
         attrs: { order: 99 },
         content: [
-          { type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "Ninety-nine" }] }] },
-          { type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "One hundred" }] }] },
+          {
+            type: "listItem",
+            content: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "Ninety-nine" }],
+              },
+            ],
+          },
+          {
+            type: "listItem",
+            content: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "One hundred" }],
+              },
+            ],
+          },
         ],
       },
     ],
@@ -619,7 +637,10 @@ test("unknown inline node falls back to adf tag", (t) => {
 });
 
 test("unknown inline node in heading falls back to inline adf tag", (t) => {
-  const mention = { type: "mention", attrs: { id: "u1", text: "@Alice", accessLevel: "" } };
+  const mention = {
+    type: "mention",
+    attrs: { id: "u1", text: "@Alice", accessLevel: "" },
+  };
   const result = adfToMarkdown({
     version: 1,
     type: "doc",
@@ -646,7 +667,10 @@ test("unknown inline node in bullet list item falls back to inline adf tag", (t)
           {
             type: "listItem",
             content: [
-              { type: "paragraph", content: [{ type: "text", text: "Item " }, status] },
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "Item " }, status],
+              },
             ],
           },
         ],
@@ -668,7 +692,10 @@ test("unknown inline node in ordered list item falls back to inline adf tag", (t
           {
             type: "listItem",
             content: [
-              { type: "paragraph", content: [{ type: "text", text: "Due " }, date] },
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "Due " }, date],
+              },
             ],
           },
         ],
@@ -687,7 +714,10 @@ test("unknown inline node in blockquote falls back to inline adf tag", (t) => {
       {
         type: "blockquote",
         content: [
-          { type: "paragraph", content: [{ type: "text", text: "Congrats " }, emoji] },
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Congrats " }, emoji],
+          },
         ],
       },
     ],
@@ -951,7 +981,12 @@ test("table cell with inline marks renders correctly", (t) => {
           {
             type: "tableRow",
             content: [
-              { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "H" }] }] },
+              {
+                type: "tableHeader",
+                content: [
+                  { type: "paragraph", content: [{ type: "text", text: "H" }] },
+                ],
+              },
             ],
           },
           {
@@ -963,11 +998,20 @@ test("table cell with inline marks renders correctly", (t) => {
                   {
                     type: "paragraph",
                     content: [
-                      { type: "text", text: "See ", marks: [{ type: "strong" }] },
+                      {
+                        type: "text",
+                        text: "See ",
+                        marks: [{ type: "strong" }],
+                      },
                       {
                         type: "text",
                         text: "image",
-                        marks: [{ type: "link", attrs: { href: "https://example.com" } }],
+                        marks: [
+                          {
+                            type: "link",
+                            attrs: { href: "https://example.com" },
+                          },
+                        ],
                       },
                     ],
                   },
@@ -988,8 +1032,18 @@ test("table cell with bullet list falls back to inline adf tag", (t) => {
   const list = {
     type: "bulletList",
     content: [
-      { type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "a" }] }] },
-      { type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "b" }] }] },
+      {
+        type: "listItem",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "a" }] },
+        ],
+      },
+      {
+        type: "listItem",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "b" }] },
+        ],
+      },
     ],
   };
   const result = adfToMarkdown({
@@ -1002,7 +1056,15 @@ test("table cell with bullet list falls back to inline adf tag", (t) => {
           {
             type: "tableRow",
             content: [
-              { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "Col" }] }] },
+              {
+                type: "tableHeader",
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [{ type: "text", text: "Col" }],
+                  },
+                ],
+              },
             ],
           },
           {
@@ -1029,14 +1091,17 @@ test("table cell with two paragraphs wraps both in array adf tag", (t) => {
           {
             type: "tableRow",
             content: [
-              { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "H" }] }] },
+              {
+                type: "tableHeader",
+                content: [
+                  { type: "paragraph", content: [{ type: "text", text: "H" }] },
+                ],
+              },
             ],
           },
           {
             type: "tableRow",
-            content: [
-              { type: "tableCell", content: [p1, p2] },
-            ],
+            content: [{ type: "tableCell", content: [p1, p2] }],
           },
         ],
       },
@@ -1049,7 +1114,12 @@ test("table cell with paragraph, block node, and paragraph renders surrounding t
   const list = {
     type: "bulletList",
     content: [
-      { type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "item" }] }] },
+      {
+        type: "listItem",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "item" }] },
+        ],
+      },
     ],
   };
   const result = adfToMarkdown({
@@ -1062,7 +1132,12 @@ test("table cell with paragraph, block node, and paragraph renders surrounding t
           {
             type: "tableRow",
             content: [
-              { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "H" }] }] },
+              {
+                type: "tableHeader",
+                content: [
+                  { type: "paragraph", content: [{ type: "text", text: "H" }] },
+                ],
+              },
             ],
           },
           {
@@ -1071,9 +1146,15 @@ test("table cell with paragraph, block node, and paragraph renders surrounding t
               {
                 type: "tableCell",
                 content: [
-                  { type: "paragraph", content: [{ type: "text", text: "Note:" }] },
+                  {
+                    type: "paragraph",
+                    content: [{ type: "text", text: "Note:" }],
+                  },
                   list,
-                  { type: "paragraph", content: [{ type: "text", text: "See above." }] },
+                  {
+                    type: "paragraph",
+                    content: [{ type: "text", text: "See above." }],
+                  },
                 ],
               },
             ],
@@ -1082,7 +1163,10 @@ test("table cell with paragraph, block node, and paragraph renders surrounding t
       },
     ],
   });
-  t.is(result, `| H |\n| --- |\n| Note: <adf>${JSON.stringify(list)}</adf> See above. |`);
+  t.is(
+    result,
+    `| H |\n| --- |\n| Note: <adf>${JSON.stringify(list)}</adf> See above. |`,
+  );
 });
 
 // --- Naive block rendering: always uses <adf>, even for representable content ---
@@ -1103,7 +1187,12 @@ test("table cell with heading node uses inline adf tag (naive fallback, not ## s
           {
             type: "tableRow",
             content: [
-              { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "H" }] }] },
+              {
+                type: "tableHeader",
+                content: [
+                  { type: "paragraph", content: [{ type: "text", text: "H" }] },
+                ],
+              },
             ],
           },
           {
@@ -1121,7 +1210,12 @@ test("table cell with single-item bullet list uses inline adf tag (naive fallbac
   const list = {
     type: "bulletList",
     content: [
-      { type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "only item" }] }] },
+      {
+        type: "listItem",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "only item" }] },
+        ],
+      },
     ],
   };
   const result = adfToMarkdown({
@@ -1134,7 +1228,12 @@ test("table cell with single-item bullet list uses inline adf tag (naive fallbac
           {
             type: "tableRow",
             content: [
-              { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "H" }] }] },
+              {
+                type: "tableHeader",
+                content: [
+                  { type: "paragraph", content: [{ type: "text", text: "H" }] },
+                ],
+              },
             ],
           },
           {

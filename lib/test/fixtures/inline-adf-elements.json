@@ -7,7 +7,10 @@
       "attrs": { "level": 2 },
       "content": [
         { "type": "text", "text": "Hello " },
-        { "type": "mention", "attrs": { "id": "u1", "text": "@Alice", "accessLevel": "" } }
+        {
+          "type": "mention",
+          "attrs": { "id": "u1", "text": "@Alice", "accessLevel": "" }
+        }
       ]
     },
     {
@@ -20,7 +23,10 @@
               "type": "paragraph",
               "content": [
                 { "type": "text", "text": "Item " },
-                { "type": "status", "attrs": { "text": "Done", "color": "green" } }
+                {
+                  "type": "status",
+                  "attrs": { "text": "Done", "color": "green" }
+                }
               ]
             }
           ]
@@ -52,7 +58,10 @@
           "type": "paragraph",
           "content": [
             { "type": "text", "text": "Congrats " },
-            { "type": "emoji", "attrs": { "shortName": ":tada:", "text": "🎉" } }
+            {
+              "type": "emoji",
+              "attrs": { "shortName": ":tada:", "text": "🎉" }
+            }
           ]
         }
       ]

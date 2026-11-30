@@ -880,7 +880,7 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
         const isHeaderRow =
           cells.length > 0 && cells[0]?.type === "tableHeader";
         const cellTexts = cells.map((cell) =>
-          cellContentToMarkdown(cell.content ?? [])
+          cellContentToMarkdown(cell.content ?? []),
         );
         output.push(`| ${cellTexts.join(" | ")} |`);
         if (isHeaderRow && !separatorEmitted) {
