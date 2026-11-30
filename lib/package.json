@@ -26,18 +26,16 @@
   },
   "license": "MIT",
   "dependencies": {
-    "marked": "^15.0.6 || ^16.0.0"
+    "marked": ">=18.0.0 <18.1.2"
   },
   "devDependencies": {
-    "ava": "^6.2.0",
+    "ava": "^8.6.0",
     "tsimp": "^2.0.12",
-    "typescript": "^5.7.3"
+    "typescript": "^5.9.3"
   },
   "type": "module",
   "ava": {
-    "extensions": {
-      "ts": "module"
-    },
+    "extensions": ["ts"],
     "nodeArguments": ["--import=tsimp"],
     "files": ["test/**/*.test.ts"]
   }

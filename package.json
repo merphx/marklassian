@@ -6,7 +6,7 @@
     "format": "biome format --write",
     "check": "biome check"
   },
-  "workspaces": ["lib", "website"],
+  "workspaces": ["lib"],
   "private": true,
   "devDependencies": {
     "@biomejs/biome": "1.9.4"
