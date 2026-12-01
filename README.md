@@ -2,11 +2,7 @@
 
 A lightweight JavaScript library that transforms Markdown to the [Atlassian Document Format (ADF)](https://developer.atlassian.com/cloud/jira/platform/apis/document/structure/). Built for easy integration with Atlassian products and APIs.
 
-Visit our [interactive playground](https://marklassian.netlify.app/playground) to experiment with Markdown to ADF conversion in real-time.
-
-[![npm version](https://img.shields.io/npm/v/marklassian.svg)](https://www.npmjs.com/package/marklassian)
-[![license](https://img.shields.io/npm/l/marklassian.svg)](https://github.com/jamsinclair/marklassian/blob/main/LICENSE.md)
-[![bundlephobia minzipped size](https://badgen.net/bundlephobia/minzip/marklassian)](https://bundlephobia.com/package/marklassian)
+[![license](https://img.shields.io/github/license/merphx/marklassian.svg)](LICENSE.md)
 
 ## Features
 
@@ -14,12 +10,18 @@ Visit our [interactive playground](https://marklassian.netlify.app/playground) t
 - Support for the most common Markdown syntax
 - TypeScript-ready with full type definitions
 - Works in all modern JavaScript environments (Browsers, Node.js, Deno, Bun)
-- Lightweight ([12kb gzipped and minified](https://bundlephobia.com/package/marklassian)), doesn't depend on AtlasKit dependencies
+- Lightweight, doesn't depend on AtlasKit dependencies
 
 ## Installation
 
-```bash
-npm install marklassian
+This library is distributed as a tarball attached to each [GitHub release](https://github.com/merphx/marklassian/releases), not via npm. Add it to your `package.json`, replacing `1.4.0` with the version you want:
+
+```jsonc
+{
+  "dependencies": {
+    "marklassian": "https://github.com/merphx/marklassian/releases/download/v1.4.0/marklassian-1.4.0.tgz"
+  }
+}
 ```
 
 ## Usage
