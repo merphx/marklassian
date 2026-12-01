@@ -56,10 +56,14 @@ jobs:
         if: steps.version.outputs.needed == 'true'
         run: npm run -w lib test -- --concurrency=1
 
+      - name: Pack the library
+        if: steps.version.outputs.needed == 'true'
+        run: npm pack -w lib --pack-destination "$RUNNER_TEMP"
+
       - name: Create the GitHub release
         if: steps.version.outputs.needed == 'true'
         run: |
-          gh release create "$VERSION" \
+          gh release create "$VERSION" "$RUNNER_TEMP"/marklassian-*.tgz \
             --target "$GITHUB_SHA" \
             --title "$VERSION" \
             --generate-notes
