@@ -4,11 +4,13 @@
   "main": "index.js",
   "scripts": {
     "format": "biome format --write",
-    "check": "biome check"
+    "check": "biome check",
+    "prepare": "lefthook install"
   },
   "workspaces": ["lib"],
   "private": true,
   "devDependencies": {
-    "@biomejs/biome": "1.9.4"
+    "@biomejs/biome": "1.9.4",
+    "lefthook": "^2.2.4"
   }
 }

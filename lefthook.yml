@@ -1,0 +1,12 @@
+pre-commit:
+  commands:
+    biome:
+      glob: "*.{js,ts,tsx,json,jsonc}"
+      run: npx biome check --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+
+pre-push:
+  commands:
+    build:
+      run: npm run -w lib build
+    test:
+      run: npm run -w lib test -- --concurrency=1
