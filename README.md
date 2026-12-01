@@ -14,12 +14,12 @@ A lightweight JavaScript library that transforms Markdown to the [Atlassian Docu
 
 ## Installation
 
-This library is distributed as a tarball attached to each [GitHub release](https://github.com/merphx/marklassian/releases), not via npm. Add it to your `package.json`, replacing `1.4.0` with the version you want:
+This library is distributed as a tarball attached to each [GitHub release](https://github.com/merphx/marklassian/releases), not via npm. Add it to your `package.json`, replacing `1.5.0` with the version you want:
 
 ```jsonc
 {
   "dependencies": {
-    "marklassian": "https://github.com/merphx/marklassian/releases/download/v1.4.0/marklassian-1.4.0.tgz"
+    "marklassian": "https://github.com/merphx/marklassian/releases/download/v1.5.0/marklassian-1.5.0.tgz"
   }
 }
 ```
