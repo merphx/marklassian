@@ -1,5 +1,45 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- Releases are now published as GitHub releases instead of to npm. This fork (`merphx/marklassian`) is maintained independently of upstream
+- Requires `marked` `>=18.0.0 <18.1.2` (was `^15.0.6 || ^16.0.0`). 18.1.2 and later break the `special-chars` round-trip
+- Removed the website workspace
+- Raised `ava` to 8 and `typescript` to 5.9
+- Added lefthook pre-commit (Biome) and pre-push (build, test) hooks
+- Added a CI workflow with lint, build and test, and a release workflow that publishes a GitHub release when the `lib/package.json` version has none
+
+## 1.4.0
+
+### New Features
+
+- Added `adfToMarkdown()`, which converts an ADF document (or array of ADF nodes) to Markdown
+    - Unknown nodes are written as `<adf>` tags, block or inline to match the node
+    - Table cells with complex content (multiple paragraphs, block nodes) also fall back to `<adf>` tags, since GFM table cells are single-line
+    - Text nodes escape Markdown special characters (including `*` and `_`), so output round-trips back to the same ADF
+
+## 1.3.1
+
+### New Features
+
+- Nested emphasis (for example `**bold _and italic_**`) now produces text nodes carrying all accumulated marks
+
+### Bug Fixes
+
+- Inline `<adf>` nodes inside bold, italic and strikethrough spans are no longer dropped
+
+## 1.3.0
+
+### New Features
+
+- Added inline `<adf>` tag passthrough, e.g. `text <adf>{"type":"rule"}</adf> text`. Tags match case-insensitively
+
+### Bug Fixes
+
+- Use a local `Marked` instance instead of the global singleton, so consumers who use `marked` elsewhere are unaffected
+
 ## 1.2.1
 
 ### Bug Fixes
