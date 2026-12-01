@@ -39,6 +39,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      # Fails fast (before the build) if CHANGELOG.md has no entry for this
+      # version, so a release can't go out without notes.
+      - name: Build the release notes from the changelog
+        if: steps.version.outputs.needed == 'true'
+        run: |
+          version="${VERSION#v}"
+          awk -v v="$version" '$0 == "## " v {found=1; next} /^## /{found=0} found' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "❌ no entry for $version in CHANGELOG.md"
+            exit 1
+          fi
+          echo "✅ built release notes for $version"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+
       - uses: actions/setup-node@v7
         if: steps.version.outputs.needed == 'true'
         with:
@@ -66,7 +81,7 @@ jobs:
           gh release create "$VERSION" "$RUNNER_TEMP"/marklassian-*.tgz \
             --target "$GITHUB_SHA" \
             --title "$VERSION" \
-            --generate-notes
+            --notes-file "$RUNNER_TEMP/notes.md"
           echo "✅ published release $VERSION"
         env:
           GH_TOKEN: ${{ github.token }}
