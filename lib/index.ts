@@ -287,6 +287,58 @@ function processTable(token: Tokens.Table): AdfNode {
   };
 }
 
+/**
+ * ADF node types that may only appear at block level. A one-line `<adf>` tag
+ * holding only these is lexed by marked as a paragraph, but a paragraph cannot
+ * contain them, so processParagraph hoists them out.
+ */
+const BLOCK_TYPES: ReadonlySet<string> = new Set([
+  "blockquote",
+  "bodiedExtension",
+  "bulletList",
+  "codeBlock",
+  "decisionList",
+  "expand",
+  "extension",
+  "heading",
+  "layoutSection",
+  "mediaGroup",
+  "mediaSingle",
+  "orderedList",
+  "panel",
+  "paragraph",
+  "rule",
+  "table",
+  "taskList",
+]);
+
+/** The node(s) of an `adf_inline` token, when every one of them is block-level. */
+function blockNodesOf(token: RelaxedToken): AdfNode[] | null {
+  if (token.type !== "adf_inline") return null;
+  const parsed = parseAdfTag(`<adf>${(token as AdfInlineToken).adfJson}</adf>`);
+  const nodes =
+    parsed === null ? [] : Array.isArray(parsed) ? parsed : [parsed];
+  return nodes.length > 0 && nodes.every((n) => BLOCK_TYPES.has(n.type))
+    ? nodes
+    : null;
+}
+
+/** Trims whitespace at the given edge of a paragraph's text; returns null if nothing is left. */
+function trimParagraphEdge(
+  content: AdfNode[],
+  edge: "start" | "end",
+): AdfNode[] | null {
+  const nodes = [...content];
+  const i = edge === "start" ? 0 : nodes.length - 1;
+  const node = nodes[i];
+  if (node?.type === "text" && typeof node.text === "string") {
+    const text = edge === "start" ? node.text.trimStart() : node.text.trimEnd();
+    if (text) nodes[i] = { ...node, text };
+    else nodes.splice(i, 1);
+  }
+  return nodes.length > 0 ? nodes : null;
+}
+
 function processParagraph(tokens?: RelaxedToken[]): AdfNode[] {
   if (!tokens) return [];
 
@@ -296,31 +348,35 @@ function processParagraph(tokens?: RelaxedToken[]): AdfNode[] {
 
   const outputNodes: AdfNode[] = [];
   let currentParagraphTokens: RelaxedToken[] = [];
+  let afterBlock = false;
+
+  const flush = (beforeBlock: boolean) => {
+    if (!currentParagraphTokens.length) return;
+    let content: AdfNode[] | null = inlineToAdf(currentParagraphTokens);
+    if (afterBlock) content = trimParagraphEdge(content, "start");
+    if (content && beforeBlock) content = trimParagraphEdge(content, "end");
+    if (content) outputNodes.push({ type: "paragraph", content });
+    currentParagraphTokens = [];
+  };
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i] as RelaxedToken;
+    const blockNodes = blockNodesOf(token);
 
-    if (token?.type === "image") {
-      if (currentParagraphTokens.length) {
-        outputNodes.push({
-          type: "paragraph",
-          content: inlineToAdf(currentParagraphTokens),
-        });
-        currentParagraphTokens = [];
-      }
-
+    if (blockNodes) {
+      flush(true);
+      outputNodes.push(...blockNodes);
+      afterBlock = true;
+    } else if (token?.type === "image") {
+      flush(false);
+      afterBlock = false;
       outputNodes.push(createMediaNode(token as Tokens.Image));
     } else {
       currentParagraphTokens.push(token);
     }
   }
 
-  if (currentParagraphTokens.length) {
-    outputNodes.push({
-      type: "paragraph",
-      content: inlineToAdf(currentParagraphTokens),
-    });
-  }
+  flush(false);
 
   return outputNodes;
 }
