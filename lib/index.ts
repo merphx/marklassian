@@ -241,35 +241,35 @@ function createMediaNode(token: Tokens.Image): AdfNode {
   };
 }
 
+/** A table cell's content, padded to one paragraph when empty: ADF requires at least one node. */
+function cellContent(tokens?: RelaxedToken[]): AdfNode[] {
+  const content = processParagraph(tokens);
+  if (content.length === 0) {
+    content.push({
+      type: "paragraph",
+      content: [
+        {
+          type: "text",
+          text: " ", // ADF requires at least 1 char
+        },
+      ],
+    });
+  }
+  return content;
+}
+
 function processTable(token: Tokens.Table): AdfNode {
   const headers = token.header.map((header) => ({
     type: "tableHeader",
-    content: processParagraph(header.tokens),
+    content: cellContent(header.tokens),
   }));
 
   const rows = token.rows.map((row) => ({
     type: "tableRow",
-    content: row.map((cell) => {
-      const content = processParagraph(cell.tokens);
-
-      // ADF requires at least one item in the content
-      if (content.length === 0) {
-        content.push({
-          type: "paragraph",
-          content: [
-            {
-              type: "text",
-              text: " ", // ADF requires at least 1 char
-            },
-          ],
-        });
-      }
-
-      return {
-        type: "tableCell",
-        content,
-      };
-    }),
+    content: row.map((cell) => ({
+      type: "tableCell",
+      content: cellContent(cell.tokens),
+    })),
   }));
 
   const content = [];

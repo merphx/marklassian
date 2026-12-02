@@ -88,3 +88,12 @@ test(`Handles mixed regular and task list items correctly`, async (t) => {
     t.is(item.type, "listItem");
   });
 });
+
+test("pads empty header cells with an empty paragraph", (t) => {
+  const doc = markdownToAdf("| | B |\n|---|---|\n| 1 | 2 |");
+  const firstHeader = doc.content[0]?.content?.[0]?.content?.[0];
+  t.is(firstHeader?.type, "tableHeader");
+  t.deepEqual(firstHeader?.content, [
+    { type: "paragraph", content: [{ type: "text", text: " " }] },
+  ]);
+});
