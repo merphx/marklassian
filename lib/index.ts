@@ -293,11 +293,14 @@ function processTable(token: Tokens.Table): AdfNode {
  * contain them, so processParagraph hoists them out.
  */
 const BLOCK_TYPES: ReadonlySet<string> = new Set([
+  "blockCard",
   "blockquote",
   "bodiedExtension",
+  "bodiedSyncBlock",
   "bulletList",
   "codeBlock",
   "decisionList",
+  "embedCard",
   "expand",
   "extension",
   "heading",
@@ -308,6 +311,7 @@ const BLOCK_TYPES: ReadonlySet<string> = new Set([
   "panel",
   "paragraph",
   "rule",
+  "syncBlock",
   "table",
   "taskList",
 ]);

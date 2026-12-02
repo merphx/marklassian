@@ -540,3 +540,22 @@ test("keeps inline-only and mixed arrays inline", (t) => {
 test("hoists despite surrounding whitespace", (t) => {
   t.deepEqual(types('  <adf>{"type":"rule"}</adf>  '), ["rule"]);
 });
+
+test("hoists card and sync block tags", (t) => {
+  const nodes = [
+    { type: "blockCard", attrs: { url: "https://example.com" } },
+    {
+      type: "embedCard",
+      attrs: { url: "https://example.com", layout: "center" },
+    },
+    { type: "syncBlock", attrs: { resourceId: "r1", localId: "l1" } },
+    {
+      type: "bodiedSyncBlock",
+      attrs: { resourceId: "r2", localId: "l2" },
+      content: [{ type: "paragraph" }],
+    },
+  ];
+  for (const node of nodes) {
+    t.deepEqual(types(`<adf>${JSON.stringify(node)}</adf>`), [node.type]);
+  }
+});
