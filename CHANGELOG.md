@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.1
+
+### Bug Fixes
+
+- A block-level `<adf>` tag written on one line (a panel, table, heading, card or macro) in a paragraph, blockquote or table cell is now emitted at block level. It used to sit inside a paragraph, which ADF forbids, and Confluence emptied the node and moved its content below it on save. Text around the tag becomes a paragraph before it and one after it, with the edge whitespace trimmed. Upgrading changes the output for documents that used these tags.
+- A one-line block `<adf>` tag inside a list item is not yet hoisted
+- An empty table header cell now gets a paragraph, as body cells already did. The ADF schema requires at least one node in a cell
+
 ## 1.5.0
 
 ### Changes
