@@ -559,3 +559,86 @@ test("hoists card and sync block tags", (t) => {
     t.deepEqual(types(`<adf>${JSON.stringify(node)}</adf>`), [node.type]);
   }
 });
+
+// --- hoisting respects what the parent node allows ---
+
+const codeBlock = {
+  type: "codeBlock",
+  attrs: { language: "text" },
+  content: [{ type: "text", text: "x" }],
+};
+const panel = {
+  type: "panel",
+  attrs: { panelType: "note" },
+  content: [{ type: "paragraph" }],
+};
+
+test("passes through an inline ADF node with uppercase <ADF> tags", (t) => {
+  const emoji = { type: "emoji", attrs: { shortName: ":smile:" } };
+  t.deepEqual(markdownToAdf(`text <ADF>${JSON.stringify(emoji)}</ADF> more.`), {
+    version: 1,
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "text " },
+          emoji,
+          { type: "text", text: " more." },
+        ],
+      },
+    ],
+  });
+});
+
+test("hoists a block a blockquote allows and keeps one it doesn't", (t) => {
+  const allowed = markdownToAdf(`> <adf>${JSON.stringify(codeBlock)}</adf>`);
+  t.deepEqual(allowed.content[0]?.content, [codeBlock]);
+
+  const disallowed = markdownToAdf('> <adf>{"type":"rule"}</adf>');
+  t.deepEqual(disallowed.content[0]?.content, [
+    { type: "paragraph", content: [{ type: "rule" }] },
+  ]);
+});
+
+test("hoists a block a list item allows, in tight and loose lists", (t) => {
+  for (const md of [
+    `- item <adf>${JSON.stringify(codeBlock)}</adf>\n- next`,
+    `- item <adf>${JSON.stringify(codeBlock)}</adf>\n\n- next`,
+  ]) {
+    const item = markdownToAdf(md).content[0]?.content?.[0];
+    t.deepEqual(item?.content, [
+      { type: "paragraph", content: [{ type: "text", text: "item" }] },
+      codeBlock,
+    ]);
+  }
+});
+
+test("keeps a block a list item doesn't allow inside its paragraph", (t) => {
+  const item = markdownToAdf(`- item <adf>${JSON.stringify(panel)}</adf>`)
+    .content[0]?.content?.[0];
+  t.deepEqual(
+    item?.content?.map((n) => n.type),
+    ["paragraph"],
+  );
+});
+
+test("hoists a block a table cell allows and keeps one it doesn't", (t) => {
+  const cell = (md: string) =>
+    markdownToAdf(`| A |\n|---|\n| ${md} |`).content[0]?.content?.[1]
+      ?.content?.[0];
+  t.deepEqual(cell(`<adf>${JSON.stringify(panel)}</adf>`)?.content, [panel]);
+  const table = {
+    type: "table",
+    content: [
+      {
+        type: "tableRow",
+        content: [{ type: "tableCell", content: [{ type: "paragraph" }] }],
+      },
+    ],
+  };
+  t.deepEqual(
+    cell(`<adf>${JSON.stringify(table)}</adf>`)?.content?.map((n) => n.type),
+    ["paragraph"],
+  );
+});

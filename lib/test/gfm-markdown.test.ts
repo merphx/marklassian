@@ -94,6 +94,7 @@ test("pads empty header cells with an empty paragraph", (t) => {
   const firstHeader = doc.content[0]?.content?.[0]?.content?.[0];
   t.is(firstHeader?.type, "tableHeader");
   t.deepEqual(firstHeader?.content, [
+    // ADF requires at least 1 character in a paragraph
     { type: "paragraph", content: [{ type: "text", text: " " }] },
   ]);
 });
