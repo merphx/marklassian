@@ -1,5 +1,6 @@
 import { Marked } from "marked";
 import type { Token, Tokens } from "marked";
+import { ALLOWED_CONTENT } from "./adf-content.js";
 
 type AdfNode = {
   type: string;
@@ -141,14 +142,17 @@ export function markdownToAdf(markdown: string): AdfDocument {
   };
 }
 
-function tokensToAdf(tokens?: RelaxedToken[]): AdfNode[] {
+function tokensToAdf(
+  tokens?: RelaxedToken[],
+  parent: Parent = "doc",
+): AdfNode[] {
   if (!tokens) return [];
 
   return tokens
     .map((token) => {
       switch (token.type) {
         case "paragraph":
-          return processParagraph(token.tokens);
+          return processParagraph(token.tokens, parent);
 
         case "heading":
           return {
@@ -199,7 +203,7 @@ function tokensToAdf(tokens?: RelaxedToken[]): AdfNode[] {
         case "blockquote":
           return {
             type: "blockquote",
-            content: tokensToAdf(token.tokens),
+            content: tokensToAdf(token.tokens, "blockquote"),
           };
 
         case "hr":
@@ -241,35 +245,36 @@ function createMediaNode(token: Tokens.Image): AdfNode {
   };
 }
 
+/** A table cell's content, padded to one paragraph when empty: ADF requires at least one node. */
+function cellContent(tokens?: RelaxedToken[]): AdfNode[] {
+  const content = processParagraph(tokens, "tableCell");
+  if (content.length === 0) {
+    content.push({
+      type: "paragraph",
+      content: [
+        {
+          type: "text",
+          // ADF requires at least 1 char
+          text: " ",
+        },
+      ],
+    });
+  }
+  return content;
+}
+
 function processTable(token: Tokens.Table): AdfNode {
   const headers = token.header.map((header) => ({
     type: "tableHeader",
-    content: processParagraph(header.tokens),
+    content: cellContent(header.tokens),
   }));
 
   const rows = token.rows.map((row) => ({
     type: "tableRow",
-    content: row.map((cell) => {
-      const content = processParagraph(cell.tokens);
-
-      // ADF requires at least one item in the content
-      if (content.length === 0) {
-        content.push({
-          type: "paragraph",
-          content: [
-            {
-              type: "text",
-              text: " ", // ADF requires at least 1 char
-            },
-          ],
-        });
-      }
-
-      return {
-        type: "tableCell",
-        content,
-      };
-    }),
+    content: row.map((cell) => ({
+      type: "tableCell",
+      content: cellContent(cell.tokens),
+    })),
   }));
 
   const content = [];
@@ -287,42 +292,86 @@ function processTable(token: Tokens.Table): AdfNode {
   };
 }
 
-function processParagraph(tokens?: RelaxedToken[]): AdfNode[] {
+/** Parent nodes whose block content is built here; others (taskItem) take inline content only. */
+type Parent = keyof typeof ALLOWED_CONTENT | "taskItem";
+
+/** A run of paragraph tokens: inline text, an image, or block nodes lifted from one `<adf>` tag. */
+type Segment =
+  | { kind: "inline"; tokens: RelaxedToken[] }
+  | { kind: "image"; token: Tokens.Image }
+  | { kind: "block"; nodes: AdfNode[] };
+
+/**
+ * The node(s) of an `adf_inline` token when they must leave the paragraph: every node is
+ * allowed directly in the parent (each parent's set holds block types only). A one-line `<adf>`
+ * tag is lexed by marked as a paragraph, but a paragraph cannot hold block nodes. A node the
+ * parent does not allow either stays where it is: lifting it would be just as invalid.
+ */
+function hoistableNodes(token: RelaxedToken, parent: Parent): AdfNode[] | null {
+  if (token.type !== "adf_inline" || parent === "taskItem") return null;
+  const parsed = parseAdfTag(`<adf>${(token as AdfInlineToken).adfJson}</adf>`);
+  const nodes =
+    parsed === null ? [] : Array.isArray(parsed) ? parsed : [parsed];
+  const allowed = ALLOWED_CONTENT[parent];
+  return nodes.length > 0 && nodes.every((n) => allowed.has(n.type))
+    ? nodes
+    : null;
+}
+
+/** Splits paragraph tokens into runs. A tight list item's text arrives as one `text` token holding the rest. */
+function segmentParagraph(tokens: RelaxedToken[], parent: Parent): Segment[] {
+  const flat = tokens.flatMap((t) =>
+    t.type === "text" && t.tokens ? (t.tokens as RelaxedToken[]) : [t],
+  );
+  const segments: Segment[] = [];
+  for (const token of flat) {
+    const nodes = hoistableNodes(token, parent);
+    const last = segments[segments.length - 1];
+    if (nodes) segments.push({ kind: "block", nodes });
+    else if (token.type === "image")
+      segments.push({ kind: "image", token: token as Tokens.Image });
+    else if (last?.kind === "inline") last.tokens.push(token);
+    else segments.push({ kind: "inline", tokens: [token] });
+  }
+  return segments;
+}
+
+/** Trims whitespace at the given edge of a paragraph's text; returns null if nothing is left. */
+function trimParagraphEdge(
+  content: AdfNode[],
+  edge: "start" | "end",
+): AdfNode[] | null {
+  const nodes = [...content];
+  const i = edge === "start" ? 0 : nodes.length - 1;
+  const node = nodes[i];
+  if (node?.type === "text" && typeof node.text === "string") {
+    const text = edge === "start" ? node.text.trimStart() : node.text.trimEnd();
+    if (text) nodes[i] = { ...node, text };
+    else nodes.splice(i, 1);
+  }
+  return nodes.length > 0 ? nodes : null;
+}
+
+/** Renders runs: text beside a lifted block loses the whitespace on that side. */
+function renderSegments(segments: Segment[]): AdfNode[] {
+  return segments.flatMap((segment, i): AdfNode[] => {
+    if (segment.kind === "block") return segment.nodes;
+    if (segment.kind === "image") return [createMediaNode(segment.token)];
+    let content: AdfNode[] | null = inlineToAdf(segment.tokens);
+    if (segments[i - 1]?.kind === "block")
+      content = trimParagraphEdge(content, "start");
+    if (content && segments[i + 1]?.kind === "block")
+      content = trimParagraphEdge(content, "end");
+    return content ? [{ type: "paragraph", content }] : [];
+  });
+}
+
+function processParagraph(
+  tokens?: RelaxedToken[],
+  parent: Parent = "doc",
+): AdfNode[] {
   if (!tokens) return [];
-
-  if (tokens.length === 1 && tokens[0]?.type === "image") {
-    return [createMediaNode(tokens[0] as Tokens.Image)];
-  }
-
-  const outputNodes: AdfNode[] = [];
-  let currentParagraphTokens: RelaxedToken[] = [];
-
-  for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i] as RelaxedToken;
-
-    if (token?.type === "image") {
-      if (currentParagraphTokens.length) {
-        outputNodes.push({
-          type: "paragraph",
-          content: inlineToAdf(currentParagraphTokens),
-        });
-        currentParagraphTokens = [];
-      }
-
-      outputNodes.push(createMediaNode(token as Tokens.Image));
-    } else {
-      currentParagraphTokens.push(token);
-    }
-  }
-
-  if (currentParagraphTokens.length) {
-    outputNodes.push({
-      type: "paragraph",
-      content: inlineToAdf(currentParagraphTokens),
-    });
-  }
-
-  return outputNodes;
+  return renderSegments(segmentParagraph(tokens, parent));
 }
 
 function processListItem(item: RelaxedToken): AdfNode {
@@ -341,10 +390,9 @@ function processListItem(item: RelaxedToken): AdfNode {
       currentParagraphTokens.push(token);
     } else {
       if (currentParagraphTokens.length) {
-        itemContent.push({
-          type: "paragraph",
-          content: inlineToAdf(currentParagraphTokens),
-        });
+        itemContent.push(
+          ...processParagraph(currentParagraphTokens, "listItem"),
+        );
         currentParagraphTokens = [];
       }
 
@@ -375,7 +423,7 @@ function processListItem(item: RelaxedToken): AdfNode {
           });
         }
       } else {
-        const processed = tokensToAdf([token]);
+        const processed = tokensToAdf([token], "listItem");
         if (processed.length) {
           itemContent.push(...processed);
         }
@@ -384,10 +432,7 @@ function processListItem(item: RelaxedToken): AdfNode {
   });
 
   if (currentParagraphTokens.length) {
-    itemContent.push({
-      type: "paragraph",
-      content: inlineToAdf(currentParagraphTokens),
-    });
+    itemContent.push(...processParagraph(currentParagraphTokens, "listItem"));
   }
 
   return {
@@ -444,7 +489,7 @@ function processTaskItem(item: RelaxedToken): AdfNode {
           });
         }
       } else {
-        const processed = tokensToAdf([token]);
+        const processed = tokensToAdf([token], "taskItem");
         if (processed.length) {
           itemContent.push(...processed);
         }

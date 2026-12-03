@@ -136,20 +136,15 @@ test("throws when <adf> tag is empty", (t) => {
 
 // --- inline happy path ---
 
-test("passes through an inline ADF node with uppercase <ADF> tags", (t) => {
+test("hoists a one-line block <ADF> tag out of surrounding paragraph text", (t) => {
   const result = markdownToAdf('text <ADF>{"type":"rule"}</ADF> more.');
   t.deepEqual(result, {
     version: 1,
     type: "doc",
     content: [
-      {
-        type: "paragraph",
-        content: [
-          { type: "text", text: "text " },
-          { type: "rule" },
-          { type: "text", text: " more." },
-        ],
-      },
+      { type: "paragraph", content: [{ type: "text", text: "text" }] },
+      { type: "rule" },
+      { type: "paragraph", content: [{ type: "text", text: "more." }] },
     ],
   });
 });
@@ -427,19 +422,13 @@ test("block <adf> tag produces a top-level doc child; bare inline <adf> tag gets
     content: [{ type: "rule" }],
   });
 
-  // Inline form: <adf> alone on a line, no heading markers or other block syntax.
-  // marked treats bare inline content as a paragraph, so the node ends up inside one.
-  // The paragraph wrapper comes from marked's parsing context, not from the <adf> handler itself.
+  // Inline form: <adf> alone on one line. marked lexes it as a paragraph, but a block-level
+  // node cannot sit inside a paragraph in ADF, so it is hoisted to the document root.
   const inlineResult = markdownToAdf('<adf>{"type":"rule"}</adf>');
   t.deepEqual(inlineResult, {
     version: 1,
     type: "doc",
-    content: [
-      {
-        type: "paragraph",
-        content: [{ type: "rule" }],
-      },
-    ],
+    content: [{ type: "rule" }],
   });
 
   // To confirm: inside a heading, marked provides a heading context instead,
@@ -466,4 +455,211 @@ test("importing marklassian does not affect marked.parse() HTML output", (t) => 
   // A clean singleton renders <adf> as literal HTML; a mutated one swallows it (returns "<p></p>\n").
   const html = marked.parse('<adf>{"type":"rule"}</adf>') as string;
   t.is(html, "<p><adf>{&quot;type&quot;:&quot;rule&quot;}</adf></p>\n");
+});
+
+// --- one-line block tags are hoisted out of paragraphs ---
+
+const types = (md: string) => markdownToAdf(md).content.map((n) => n.type);
+
+test("hoists a one-line block <adf> tag to block level", (t) => {
+  const panel = {
+    type: "panel",
+    attrs: { panelType: "note" },
+    content: [{ type: "paragraph", content: [{ type: "text", text: "x" }] }],
+  };
+  const doc = markdownToAdf(
+    `Intro.\n\n<adf>${JSON.stringify(panel)}</adf>\n\nAfter.`,
+  );
+  t.deepEqual(
+    doc.content.map((n) => n.type),
+    ["paragraph", "panel", "paragraph"],
+  );
+  t.deepEqual(doc.content[1], panel);
+});
+
+test("hoists one-line table, heading and bodiedExtension tags", (t) => {
+  const table = {
+    type: "table",
+    content: [
+      {
+        type: "tableRow",
+        content: [{ type: "tableCell", content: [{ type: "paragraph" }] }],
+      },
+    ],
+  };
+  const heading = {
+    type: "heading",
+    attrs: { level: 2 },
+    content: [{ type: "text", text: "H" }],
+  };
+  const macro = {
+    type: "bodiedExtension",
+    attrs: {
+      extensionType: "com.atlassian.confluence.macro.core",
+      extensionKey: "details",
+    },
+    content: [{ type: "paragraph" }],
+  };
+  for (const node of [table, heading, macro]) {
+    t.deepEqual(types(`<adf>${JSON.stringify(node)}</adf>`), [node.type]);
+  }
+});
+
+test("hoists every node of a one-line block array tag", (t) => {
+  t.deepEqual(
+    types(
+      '<adf>[{"type":"rule"},{"type":"panel","attrs":{"panelType":"info"},"content":[{"type":"paragraph"}]}]</adf>',
+    ),
+    ["rule", "panel"],
+  );
+});
+
+test("splits text and a block tag that share a paragraph", (t) => {
+  const doc = markdownToAdf('Intro <adf>{"type":"rule"}</adf> outro');
+  t.deepEqual(
+    doc.content.map((n) => n.type),
+    ["paragraph", "rule", "paragraph"],
+  );
+  t.deepEqual(doc.content[0]?.content, [{ type: "text", text: "Intro" }]);
+  t.deepEqual(doc.content[2]?.content, [{ type: "text", text: "outro" }]);
+});
+
+test("keeps inline-only and mixed arrays inline", (t) => {
+  t.deepEqual(
+    types(
+      '<adf>[{"type":"emoji","attrs":{"shortName":":smile:"}},{"type":"rule"}]</adf>',
+    ),
+    ["paragraph"],
+  );
+  t.deepEqual(
+    types('Hi <adf>{"type":"emoji","attrs":{"shortName":":smile:"}}</adf>'),
+    ["paragraph"],
+  );
+});
+
+test("hoists despite surrounding whitespace", (t) => {
+  t.deepEqual(types('  <adf>{"type":"rule"}</adf>  '), ["rule"]);
+});
+
+test("hoists card and sync block tags", (t) => {
+  const nodes = [
+    { type: "blockCard", attrs: { url: "https://example.com" } },
+    {
+      type: "embedCard",
+      attrs: { url: "https://example.com", layout: "center" },
+    },
+    { type: "syncBlock", attrs: { resourceId: "r1", localId: "l1" } },
+    {
+      type: "bodiedSyncBlock",
+      attrs: { resourceId: "r2", localId: "l2" },
+      content: [{ type: "paragraph" }],
+    },
+  ];
+  for (const node of nodes) {
+    t.deepEqual(types(`<adf>${JSON.stringify(node)}</adf>`), [node.type]);
+  }
+});
+
+// --- hoisting respects what the parent node allows ---
+
+const codeBlock = {
+  type: "codeBlock",
+  attrs: { language: "text" },
+  content: [{ type: "text", text: "x" }],
+};
+const panel = {
+  type: "panel",
+  attrs: { panelType: "note" },
+  content: [{ type: "paragraph" }],
+};
+
+test("passes through an inline ADF node with uppercase <ADF> tags", (t) => {
+  const emoji = { type: "emoji", attrs: { shortName: ":smile:" } };
+  t.deepEqual(markdownToAdf(`text <ADF>${JSON.stringify(emoji)}</ADF> more.`), {
+    version: 1,
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "text " },
+          emoji,
+          { type: "text", text: " more." },
+        ],
+      },
+    ],
+  });
+});
+
+test("hoists a block a blockquote allows and keeps one it doesn't", (t) => {
+  const allowed = markdownToAdf(`> <adf>${JSON.stringify(codeBlock)}</adf>`);
+  t.deepEqual(allowed.content[0]?.content, [codeBlock]);
+
+  const disallowed = markdownToAdf('> <adf>{"type":"rule"}</adf>');
+  t.deepEqual(disallowed.content[0]?.content, [
+    { type: "paragraph", content: [{ type: "rule" }] },
+  ]);
+});
+
+test("hoists a block a list item allows, in tight and loose lists", (t) => {
+  for (const md of [
+    `- item <adf>${JSON.stringify(codeBlock)}</adf>\n- next`,
+    `- item <adf>${JSON.stringify(codeBlock)}</adf>\n\n- next`,
+  ]) {
+    const item = markdownToAdf(md).content[0]?.content?.[0];
+    t.deepEqual(item?.content, [
+      { type: "paragraph", content: [{ type: "text", text: "item" }] },
+      codeBlock,
+    ]);
+  }
+});
+
+test("keeps a block a list item doesn't allow inside its paragraph", (t) => {
+  const item = markdownToAdf(`- item <adf>${JSON.stringify(panel)}</adf>`)
+    .content[0]?.content?.[0];
+  t.deepEqual(
+    item?.content?.map((n) => n.type),
+    ["paragraph"],
+  );
+});
+
+test("hoists a block a table cell allows and keeps one it doesn't", (t) => {
+  const cell = (md: string) =>
+    markdownToAdf(`| A |\n|---|\n| ${md} |`).content[0]?.content?.[1]
+      ?.content?.[0];
+  t.deepEqual(cell(`<adf>${JSON.stringify(panel)}</adf>`)?.content, [panel]);
+  const table = {
+    type: "table",
+    content: [
+      {
+        type: "tableRow",
+        content: [{ type: "tableCell", content: [{ type: "paragraph" }] }],
+      },
+    ],
+  };
+  t.deepEqual(
+    cell(`<adf>${JSON.stringify(table)}</adf>`)?.content?.map((n) => n.type),
+    ["paragraph"],
+  );
+});
+
+test("hoists a nested expand a table cell allows", (t) => {
+  const nestedExpand = {
+    type: "nestedExpand",
+    attrs: { title: "More" },
+    content: [{ type: "paragraph" }],
+  };
+  const cell = markdownToAdf(
+    `| A |\n|---|\n| <adf>${JSON.stringify(nestedExpand)}</adf> |`,
+  ).content[0]?.content?.[1]?.content?.[0];
+  t.deepEqual(cell?.content, [nestedExpand]);
+});
+
+test("keeps an image in a tight list item as a media node", (t) => {
+  const item = markdownToAdf("- a ![i](https://example.com/u.png) b").content[0]
+    ?.content?.[0];
+  t.deepEqual(
+    item?.content?.map((n) => n.type),
+    ["paragraph", "mediaSingle", "paragraph"],
+  );
 });
