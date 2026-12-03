@@ -4,9 +4,14 @@
 
 ### Bug Fixes
 
-- A block-level `<adf>` tag written on one line (a panel, table, heading, card or macro) in a paragraph, blockquote or table cell is now emitted at block level. It used to sit inside a paragraph, which ADF forbids, and Confluence emptied the node and moved its content below it on save. Text around the tag becomes a paragraph before it and one after it, with the edge whitespace trimmed. Upgrading changes the output for documents that used these tags.
-- A one-line block `<adf>` tag inside a list item is not yet hoisted
+- A block-level `<adf>` tag written on one line (a panel, table, heading, card or macro) is now emitted at block level, outside the paragraph it was written in. It used to sit inside that paragraph, which ADF forbids, and Confluence emptied the node and moved its content below it on save. Text around the tag becomes a paragraph before it and one after it, with the edge whitespace trimmed. Upgrading changes the output for documents that used these tags
+- One-line block tags are lifted in the document, a blockquote, a list item and a table cell, for the node types that parent allows. A node its parent doesn't allow (a rule in a blockquote, a panel in a list item) stays where it was, because moving it would be just as invalid. Task items take inline content only, so nothing is lifted there
+- An image in a tight list item is now kept as a media node. It used to be dropped
 - An empty table header cell now gets a paragraph, as body cells already did. The ADF schema requires at least one node in a cell
+
+### Changes
+
+- The node types each parent allows are generated from `@atlaskit/adf-schema` (a development dependency only). Run `npm run -w lib generate:adf-content` after changing its version. A test fails while the generated table and the schema disagree
 
 ## 1.5.0
 
