@@ -642,3 +642,24 @@ test("hoists a block a table cell allows and keeps one it doesn't", (t) => {
     ["paragraph"],
   );
 });
+
+test("hoists a nested expand a table cell allows", (t) => {
+  const nestedExpand = {
+    type: "nestedExpand",
+    attrs: { title: "More" },
+    content: [{ type: "paragraph" }],
+  };
+  const cell = markdownToAdf(
+    `| A |\n|---|\n| <adf>${JSON.stringify(nestedExpand)}</adf> |`,
+  ).content[0]?.content?.[1]?.content?.[0];
+  t.deepEqual(cell?.content, [nestedExpand]);
+});
+
+test("keeps an image in a tight list item as a media node", (t) => {
+  const item = markdownToAdf("- a ![i](https://example.com/u.png) b").content[0]
+    ?.content?.[0];
+  t.deepEqual(
+    item?.content?.map((n) => n.type),
+    ["paragraph", "mediaSingle", "paragraph"],
+  );
+});

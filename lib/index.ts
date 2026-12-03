@@ -303,9 +303,9 @@ type Segment =
 
 /**
  * The node(s) of an `adf_inline` token when they must leave the paragraph: every node is
- * block-level and allowed directly in the parent. A one-line `<adf>` tag is lexed by marked
- * as a paragraph, but a paragraph cannot hold block nodes. A node the parent does not
- * allow either stays where it is: lifting it would be just as invalid.
+ * allowed directly in the parent (each parent's set holds block types only). A one-line `<adf>`
+ * tag is lexed by marked as a paragraph, but a paragraph cannot hold block nodes. A node the
+ * parent does not allow either stays where it is: lifting it would be just as invalid.
  */
 function hoistableNodes(token: RelaxedToken, parent: Parent): AdfNode[] | null {
   if (token.type !== "adf_inline" || parent === "taskItem") return null;
@@ -313,8 +313,7 @@ function hoistableNodes(token: RelaxedToken, parent: Parent): AdfNode[] | null {
   const nodes =
     parsed === null ? [] : Array.isArray(parsed) ? parsed : [parsed];
   const allowed = ALLOWED_CONTENT[parent];
-  return nodes.length > 0 &&
-    nodes.every((n) => ALLOWED_CONTENT.doc.has(n.type) && allowed.has(n.type))
+  return nodes.length > 0 && nodes.every((n) => allowed.has(n.type))
     ? nodes
     : null;
 }
