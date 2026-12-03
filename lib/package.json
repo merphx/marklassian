@@ -22,13 +22,15 @@
   ],
   "scripts": {
     "build": "tsc && cp ../LICENSE.md ../README.md ../CHANGELOG.md  ./",
-    "test": "ava"
+    "test": "ava",
+    "generate:adf-content": "node scripts/generate-adf-content.mjs && biome format --write adf-content.ts"
   },
   "license": "MIT",
   "dependencies": {
     "marked": ">=18.0.0 <18.1.2"
   },
   "devDependencies": {
+    "@atlaskit/adf-schema": "57.4.1",
     "ava": "^8.6.0",
     "tsimp": "^2.0.12",
     "typescript": "^5.9.3"
