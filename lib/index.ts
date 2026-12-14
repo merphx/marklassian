@@ -81,6 +81,16 @@ const marked = new Marked({
 const generateLocalId = (): string => globalThis.crypto.randomUUID();
 
 /**
+ * Serialises ADF for an `<adf>` tag. `<` and `|` are written as unicode escapes so the JSON
+ * can't close the tag early or split a table cell; `JSON.parse` decodes them back.
+ */
+function adfJson(node: AdfNode | AdfNode[]): string {
+  return JSON.stringify(node)
+    .replace(/</g, "\\u003c")
+    .replace(/\|/g, "\\u007c");
+}
+
+/**
  * Parses an <adf>...</adf> HTML token value and returns the embedded ADF node(s).
  * Returns null if the raw string is not an <adf> tag.
  * Throws a descriptive error if the tag content is not valid ADF JSON.
@@ -705,7 +715,7 @@ function inlineNodesToMarkdown(nodes?: AdfNode[]): string {
       if (node.type === "hardBreak") return "  \n";
       if (node.type !== "text") {
         // Unknown inline node — fall back to <adf> passthrough
-        return `<adf>${JSON.stringify(node)}</adf>`;
+        return `<adf>${adfJson(node)}</adf>`;
       }
       let text = node.text ?? "";
       const marks = node.marks ?? [];
@@ -830,7 +840,7 @@ function cellContentToMarkdown(cellContent: AdfNode[]): string {
   // Multiple-paragraphs-only case: wrap all as a single array <adf> tag to
   // preserve paragraph boundaries (joining inline would lose them).
   if (cellContent.every((node) => node.type === "paragraph")) {
-    return `<adf>${JSON.stringify(cellContent)}</adf>`;
+    return `<adf>${adfJson(cellContent)}</adf>`;
   }
 
   // Complex case: mix of paragraphs, mediaSingle, and/or block nodes.
@@ -848,7 +858,7 @@ function cellContentToMarkdown(cellContent: AdfNode[]): string {
     }
     // Block-level node that can't be inlined — emit as inline <adf> tag.
     // Table cells are an inline context, so the inline form is correct here.
-    return `<adf>${JSON.stringify(node)}</adf>`;
+    return `<adf>${adfJson(node)}</adf>`;
   });
 
   return parts.filter(Boolean).join(" ") || " ";
@@ -952,7 +962,7 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
       return "---";
 
     default:
-      return `<adf>\n${JSON.stringify(node)}\n</adf>`;
+      return `<adf>\n${adfJson(node)}\n</adf>`;
   }
 }
 
