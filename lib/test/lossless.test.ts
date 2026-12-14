@@ -173,6 +173,22 @@ test("code block ending in a newline round-trips as Markdown", (t) => {
   assertRendersSame(t, markdownToAdf(markdown), doc, markdown);
 });
 
+for (const text of ["a\n  ```\nb", "a\n   ````  \nb", "a\n```\t\nb"]) {
+  test(`code block with an indented or padded backtick line round-trips: ${JSON.stringify(text)}`, (t) => {
+    const doc = {
+      version: 1,
+      type: "doc",
+      content: [
+        { type: "codeBlock", content: [{ type: "text", text }] },
+        { type: "paragraph", content: [{ type: "text", text: "x" }] },
+      ],
+    } as any;
+    const markdown = adfToMarkdown(doc);
+    assertExcludes(t, markdown, ADF);
+    assertRendersSame(t, markdownToAdf(markdown), doc, markdown);
+  });
+}
+
 const panelMarkdown = adfToMarkdown(panels as any).split("\n\n");
 
 test("standard panels start with their alert marker", (t) => {

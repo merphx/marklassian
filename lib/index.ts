@@ -1097,13 +1097,17 @@ function blockNodeToMarkdown(
       // MD→ADF direction cannot mirror this behavior.
       //
       // Per the CommonMark spec (and marked's implementation), only a line
-      // consisting entirely of backticks can close a fenced code block — a
-      // backtick sequence embedded mid-line is safe and does not need to be
-      // accounted for here.
+      // holding nothing but backticks (up to three spaces of indent and
+      // trailing spaces or tabs) can close a fenced code block. A backtick
+      // sequence embedded mid-line is safe and does not need to be accounted
+      // for here.
       const text = node.content?.[0]?.text ?? "";
       const longestBacktickLine = (
-        text.match(/^`+$/gm) ?? ([] as string[])
-      ).reduce((max: number, s: string) => Math.max(max, s.length), 0);
+        text.match(/^ {0,3}(`+)[ \t]*$/gm) ?? ([] as string[])
+      ).reduce((max: number, s: string) => {
+        const run = s.match(/`+/)?.[0].length ?? 0;
+        return Math.max(max, run);
+      }, 0);
       const fenceLength = Math.max(3, longestBacktickLine + 1);
       const fence = "`".repeat(fenceLength);
       const lang = node.attrs?.language ?? "";
