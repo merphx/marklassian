@@ -1,5 +1,8 @@
 import anyTest, { type TestFn } from "ava";
 import { adfToMarkdown, markdownToAdf, rendersSame } from "../index";
+import losslessBlocks from "./fixtures/lossless-blocks.json" with {
+  type: "json",
+};
 import losslessInline from "./fixtures/lossless-inline.json" with {
   type: "json",
 };
@@ -8,6 +11,7 @@ import losslessInline from "./fixtures/lossless-inline.json" with {
 const test = anyTest as unknown as TestFn<void>;
 
 const fixtures = {
+  "lossless-blocks": losslessBlocks,
   "lossless-inline": losslessInline,
 };
 
@@ -93,4 +97,46 @@ inlineExpectations.forEach(([name, expected], i) => {
 
 test("plain marks come out without <adf>", (t) => {
   t.false(inlineBlocks[inlineExpectations.length - 2]!.includes(ADF));
+});
+
+const BLOCK_ADF = "<adf>\n";
+
+/** Expected Markdown fragment for each block of lossless-blocks.json, in order. */
+const blockExpectations: [string, string][] = [
+  ["aligned paragraph", BLOCK_ADF],
+  ["indented heading", BLOCK_ADF],
+  ["rich list item", BLOCK_ADF],
+  ["list item with two paragraphs", BLOCK_ADF],
+  ["first list", BLOCK_ADF],
+  ["second list", BLOCK_ADF],
+  ["ordered first", "1. a"],
+  ["ordered second", BLOCK_ADF],
+  ["task list", BLOCK_ADF],
+  ["media single", BLOCK_ADF],
+  ["media group", BLOCK_ADF],
+  ["table with attrs", BLOCK_ADF],
+  ["table with cell attrs", BLOCK_ADF],
+  ["table with rich cell", BLOCK_ADF],
+  ["empty paragraph", BLOCK_ADF],
+  ["multi-text code block", BLOCK_ADF],
+  ["plain table", "| h1 | h2 |\n| --- | --- |\n| a | b |"],
+  ["plain bullet list", "- x\n  1. nested\n- y"],
+  ["plain ordered list", "3. one\n4. two"],
+  ["plain code block", "```ts\nlet a = 1;\n```"],
+];
+
+const blockBlocks = adfToMarkdown(losslessBlocks as any).split("\n\n");
+
+test("lossless-blocks has one expectation per block", (t) => {
+  t.is(blockBlocks.length, blockExpectations.length);
+});
+
+blockExpectations.forEach(([name, expected], i) => {
+  test(`block: ${name}`, (t) => {
+    const out = blockBlocks[i]!;
+    t.true(
+      expected === BLOCK_ADF ? out.startsWith(expected) : out === expected,
+      out,
+    );
+  });
 });

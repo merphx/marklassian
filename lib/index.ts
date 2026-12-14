@@ -832,9 +832,41 @@ function inlineNodesToMarkdown(nodes?: AdfNode[], inTable = false): string {
   return pieces.join("");
 }
 
+/** A node written as block `<adf>`. */
+const blockAdf = (node: AdfNode): string => `<adf>\n${adfJson(node)}\n</adf>`;
+
+const LIST_TYPES = new Set(["bulletList", "orderedList"]);
+
+/** True when a paragraph is non-empty and carries no marks of its own. */
+function isPlainParagraph(node: AdfNode): boolean {
+  return (
+    node.type === "paragraph" &&
+    !node.marks?.length &&
+    (node.content?.length ?? 0) > 0
+  );
+}
+
 /**
- * Renders a listItem node with the given indent and prefix (e.g. "- " or "1. ").
+ * True when a list reads back as the same list from Markdown: every item is
+ * one plain paragraph followed by plain lists, and no two lists of the same
+ * type sit side by side inside an item (they would merge into one).
  */
+function isPlainList(node: AdfNode): boolean {
+  if (node.marks?.length) return false;
+  return (node.content ?? []).every((item) => {
+    const [first, ...rest] = item.content ?? [];
+    if (item.type !== "listItem" || !first || !isPlainParagraph(first))
+      return false;
+    return rest.every(
+      (child, i) =>
+        LIST_TYPES.has(child.type) &&
+        isPlainList(child) &&
+        (i === 0 ? true : rest[i - 1]!.type !== child.type),
+    );
+  });
+}
+
+/** Renders a listItem of a plain list with the given indent and prefix (e.g. "- " or "1. "). */
 function listItemToMarkdown(
   item: AdfNode,
   indent: number,
@@ -845,40 +877,61 @@ function listItemToMarkdown(
   for (const child of item.content ?? []) {
     if (child.type === "paragraph") {
       lines.push(`${pad}${prefix}${inlineNodesToMarkdown(child.content)}`);
-    } else if (
-      child.type === "bulletList" ||
-      child.type === "orderedList" ||
-      child.type === "taskList"
-    ) {
+    } else {
       lines.push(blockNodeToMarkdown(child, indent + prefix.length));
     }
   }
   return lines.join("\n");
 }
 
+/** True when a code block holds one text node and no attributes other than a Markdown-safe language. */
+function isPlainCodeBlock(node: AdfNode): boolean {
+  if (node.marks?.length || node.content?.length !== 1) return false;
+  const text = node.content[0]!;
+  if (
+    text.type !== "text" ||
+    typeof text.text !== "string" ||
+    text.marks?.length
+  )
+    return false;
+  const attrs = node.attrs ?? {};
+  return Object.entries(attrs).every(
+    ([key, value]) =>
+      key === "language" &&
+      typeof value === "string" &&
+      /^[^\s`]*$/.test(value),
+  );
+}
+
 /**
- * Renders a taskItem node with the appropriate checkbox prefix.
+ * True when a table reads back as the same table from a GFM table: no
+ * attributes anywhere, a header row then body rows of equal width, and
+ * cells that each hold one plain paragraph without a line break.
  */
-function taskItemToMarkdown(item: AdfNode, indent: number): string {
-  const pad = " ".repeat(indent);
-  const checked = item.attrs?.state === "DONE";
-  const checkbox = checked ? "- [x] " : "- [ ] ";
-  const lines: string[] = [];
-  // taskItem content is inline nodes directly (no paragraph wrapper)
-  const inlineContent = (item.content ?? []).filter(
-    (c) => c.type === "text" || c.type === "hardBreak",
-  );
-  const nestedLists = (item.content ?? []).filter(
-    (c) =>
-      c.type === "bulletList" ||
-      c.type === "orderedList" ||
-      c.type === "taskList",
-  );
-  lines.push(`${pad}${checkbox}${inlineNodesToMarkdown(inlineContent)}`);
-  for (const nested of nestedLists) {
-    lines.push(blockNodeToMarkdown(nested, indent + 2));
-  }
-  return lines.join("\n");
+function isPlainTable(node: AdfNode): boolean {
+  if (node.attrs && Object.keys(node.attrs).length > 0) return false;
+  if (node.marks?.length) return false;
+  const rows = node.content ?? [];
+  const width = rows[0]?.content?.length ?? 0;
+  if (rows.length === 0 || width === 0) return false;
+  return rows.every((row, r) => {
+    if (row.type !== "tableRow" || (row.attrs && Object.keys(row.attrs).length))
+      return false;
+    const cells = row.content ?? [];
+    return (
+      cells.length === width &&
+      cells.every((cell) => {
+        if (cell.type !== (r === 0 ? "tableHeader" : "tableCell")) return false;
+        if (cell.attrs && Object.keys(cell.attrs).length > 0) return false;
+        const [only] = cell.content ?? [];
+        return (
+          cell.content?.length === 1 &&
+          isPlainParagraph(only!) &&
+          !only!.content!.some((n) => n.type === "hardBreak")
+        );
+      })
+    );
+  });
 }
 
 /**
@@ -887,72 +940,15 @@ function taskItemToMarkdown(item: AdfNode, indent: number): string {
  */
 function blockNodesToMarkdown(nodes: AdfNode[], indent = 0): string {
   return nodes
-    .map((node) => blockNodeToMarkdown(node, indent))
+    .map((node, i) => {
+      const prev = nodes[i - 1];
+      // Back-to-back lists of one type would read back as a single list.
+      if (prev && LIST_TYPES.has(node.type) && prev.type === node.type)
+        return blockAdf(node);
+      return blockNodeToMarkdown(node, indent);
+    })
     .filter((s) => s !== "")
     .join("\n\n");
-}
-
-/**
- * Renders the content of a table cell to a Markdown-safe inline string.
- *
- * Rules (in order):
- * - Empty content → single space (GFM requires non-empty cells)
- * - Single paragraph → inline content via inlineNodesToMarkdown (simple, lossless)
- * - Multiple paragraphs only → <adf>[{p1},{p2},...}</adf> (array form preserves boundaries)
- * - mediaSingle → ![alt](url) inline
- * - Mix of paragraphs + block nodes → paragraphs rendered inline, block nodes as <adf>{node}</adf>
- * - Single non-paragraph block node → <adf>{node}</adf>
- *
- * Block nodes in cells are handled naively — a heading node becomes <adf>{"type":"heading",...}</adf>
- * even though it could theoretically be rendered as "## text". Smarter handling is deferred.
- */
-function cellContentToMarkdown(cellContent: AdfNode[]): string {
-  if (cellContent.length === 0) return " ";
-
-  // Simple case: single paragraph — render inline content directly.
-  if (cellContent.length === 1 && cellContent[0]!.type === "paragraph") {
-    return inlineNodesToMarkdown(cellContent[0]!.content, true) || " ";
-  }
-
-  // Multiple-paragraphs-only case: wrap all as a single array <adf> tag to
-  // preserve paragraph boundaries (joining inline would lose them).
-  if (cellContent.every((node) => node.type === "paragraph")) {
-    return `<adf>${adfJson(cellContent)}</adf>`;
-  }
-
-  // Complex case: mix of paragraphs, mediaSingle, and/or block nodes.
-  const parts = cellContent.map((node) => {
-    if (node.type === "paragraph") {
-      return inlineNodesToMarkdown(node.content, true);
-    }
-    if (node.type === "mediaSingle") {
-      // Render the image inline so it survives the cell's single-line constraint.
-      const media = (node.content ?? []).find((c) => c.type === "media");
-      if (media) {
-        return `![${media.attrs?.alt ?? ""}](${media.attrs?.url ?? ""})`;
-      }
-      return "";
-    }
-    // Block-level node that can't be inlined — emit as inline <adf> tag.
-    // Table cells are an inline context, so the inline form is correct here.
-    return `<adf>${adfJson(node)}</adf>`;
-  });
-
-  // A paragraph opening with an inline <adf> tag carries its own leading
-  // space, so it needs no separator; adding one would read back as extra text.
-  return (
-    parts
-      // Pair each part with its node before filtering, while indexes still match.
-      .map((part, i) => ({ part, para: cellContent[i]!.type === "paragraph" }))
-      .filter(({ part }) => part)
-      .reduce(
-        (acc, { part, para }) =>
-          acc === "" || (para && part.startsWith("<adf>"))
-            ? acc + part
-            : `${acc} ${part}`,
-        "",
-      ) || " "
-  );
 }
 
 /**
@@ -960,6 +956,7 @@ function cellContentToMarkdown(cellContent: AdfNode[]): string {
  * fall back to an <adf> passthrough block.
  */
 function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
+  if (node.marks?.length) return blockAdf(node);
   switch (node.type) {
     case "heading": {
       const level = node.attrs?.level ?? 1;
@@ -967,6 +964,7 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
     }
 
     case "paragraph": {
+      if (!node.content?.length) return blockAdf(node);
       const text = inlineNodesToMarkdown(node.content);
       // A paragraph whose rendered text starts with "# " (one or more hashes
       // followed by a space) would be re-parsed as a heading on round-trip.
@@ -983,23 +981,21 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
     }
 
     case "bulletList":
+      if (!isPlainList(node)) return blockAdf(node);
       return (node.content ?? [])
         .map((item) => listItemToMarkdown(item, indent, "- "))
         .join("\n");
 
     case "orderedList": {
+      if (!isPlainList(node)) return blockAdf(node);
       const start = node.attrs?.order ?? 1;
       return (node.content ?? [])
         .map((item, i) => listItemToMarkdown(item, indent, `${start + i}. `))
         .join("\n");
     }
 
-    case "taskList":
-      return (node.content ?? [])
-        .map((item) => taskItemToMarkdown(item, indent))
-        .join("\n");
-
     case "codeBlock": {
+      if (!isPlainCodeBlock(node)) return blockAdf(node);
       // Atlassian does not support nested code block macros, so an extended
       // fence will not arise from Confluence content in practice. This is a
       // defensive measure for content created outside Confluence.
@@ -1021,6 +1017,7 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
     }
 
     case "table": {
+      if (!isPlainTable(node)) return blockAdf(node);
       const rows = node.content ?? [];
       const output: string[] = [];
       let separatorEmitted = false;
@@ -1029,7 +1026,7 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
         const isHeaderRow =
           cells.length > 0 && cells[0]?.type === "tableHeader";
         const cellTexts = cells.map((cell) =>
-          cellContentToMarkdown(cell.content ?? []),
+          inlineNodesToMarkdown(cell.content?.[0]?.content, true),
         );
         output.push(`| ${cellTexts.join(" | ")} |`);
         if (isHeaderRow && !separatorEmitted) {
@@ -1040,12 +1037,6 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
       return output.join("\n");
     }
 
-    case "mediaSingle": {
-      const media = (node.content ?? []).find((c) => c.type === "media");
-      if (!media) return "";
-      return blockNodeToMarkdown(media, indent);
-    }
-
     case "media":
       return `![${node.attrs?.alt ?? ""}](${node.attrs?.url ?? ""})`;
 
@@ -1053,7 +1044,7 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
       return "---";
 
     default:
-      return `<adf>\n${adfJson(node)}\n</adf>`;
+      return blockAdf(node);
   }
 }
 

@@ -784,14 +784,5 @@ test("round-trips an unknown block node containing </adf> inside a table cell", 
       },
     ],
   };
-  const back = markdownToAdf(adfToMarkdown(doc as never)) as never as {
-    content: {
-      content: { content: { content: { content: unknown[] }[] }[] }[];
-    }[];
-  };
-  // The cell currently wraps the node in a paragraph; only the node itself is asserted.
-  t.deepEqual(back.content[0].content[1].content[0].content[0].content[0], {
-    type: "mysteryBlock",
-    attrs: { text: "x </adf> y" },
-  });
+  t.deepEqual(markdownToAdf(adfToMarkdown(doc as never)), doc as never);
 });
