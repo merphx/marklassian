@@ -90,7 +90,7 @@ Converts a Markdown string to an ADF document object (JSON serialisable).
 
 ### `adfToMarkdown(adf: AdfDocument | AdfNode[]): string`
 
-Converts ADF to Markdown, losslessly: anything Markdown can't carry is written as an `<adf>` tag, so converting back gives the same document. Standard panels become GFM alerts (`> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]` and `> [!CAUTION]`). It never throws.
+Converts ADF to Markdown, losslessly: anything Markdown can't carry is written as an `<adf>` tag, so converting back gives the same document. Standard panels become GFM alerts (`> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]` and `> [!CAUTION]`). Alerts only convert at document level: panels inside lists, quotes or tables stay `<adf>`. It never throws.
 
 Use `rendersSame(a, b)` to compare two ADF documents the way the library does (`localId` ignored except on task lists and task items, default `order` and `language` values equal to leaving them out).
 

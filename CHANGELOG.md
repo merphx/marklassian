@@ -2,7 +2,7 @@
 
 ## 2.0.0
 
-`adfToMarkdown` is now lossless by default: Markdown that goes back through `markdownToAdf` gives the same document. There's no opt-out. If you display the output rather than convert it back, expect `<adf>` tags where 1.5.1 wrote lossy Markdown. Check your output for `<adf>` before you upgrade. Upgrading changes the output for many documents, so this is a major release.
+`adfToMarkdown` is now lossless by default: Markdown that goes back through `markdownToAdf` gives the same document. There's no opt-out. If you display the output rather than convert it back, expect `<adf>` tags where 1.5.1 wrote lossy Markdown. Run `adfToMarkdown` on a sample of your documents and search the output for `<adf>` before you upgrade. Upgrading changes the output for many documents, so this is a major release.
 
 ### Breaking changes
 
