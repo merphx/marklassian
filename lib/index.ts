@@ -988,6 +988,17 @@ function isPlainTable(node: AdfNode): boolean {
 }
 
 /**
+ * Whether block `i` is a list of the same type as the block before it.
+ * Back-to-back lists of one type would read back as a single list.
+ */
+function mergesWithPrevious(nodes: AdfNode[], i: number): boolean {
+  const prev = nodes[i - 1];
+  return (
+    !!prev && LIST_TYPES.has(nodes[i]!.type) && prev.type === nodes[i]!.type
+  );
+}
+
+/**
  * Converts an array of block ADF nodes to Markdown, joining blocks with a
  * blank line.
  */
@@ -997,13 +1008,11 @@ function blockNodesToMarkdown(
   topLevel = false,
 ): string {
   return nodes
-    .map((node, i) => {
-      const prev = nodes[i - 1];
-      // Back-to-back lists of one type would read back as a single list.
-      if (prev && LIST_TYPES.has(node.type) && prev.type === node.type)
-        return blockAdf(node);
-      return blockNodeToMarkdown(node, indent, topLevel);
-    })
+    .map((node, i) =>
+      mergesWithPrevious(nodes, i)
+        ? blockAdf(node)
+        : blockNodeToMarkdown(node, indent, topLevel),
+    )
     .filter((s) => s !== "")
     .join("\n\n");
 }
@@ -1147,9 +1156,10 @@ export function adfToMarkdown(adf: AdfDocument | AdfNode[]): string {
   const blocks = nodes.map((node, i) =>
     serialiseTopLevelBlock(nodes, i, swapped),
   );
-  // Each pass swaps at least one more block or stops, so this terminates.
+  // Terminates because the `!swapped.has(i)` filter means each pass either
+  // swaps a block not swapped before or stops, and there are finitely many.
   for (;;) {
-    const differing = differingBlocks(nodes, blocks).filter(
+    const differing = differingBlocks(nodes, blocks, swapped).filter(
       (i) => !swapped.has(i),
     );
     if (differing.length === 0) break;
@@ -1181,10 +1191,7 @@ function serialiseTopLevelBlock(
 ): string {
   try {
     const node = nodes[i]!;
-    const prev = nodes[i - 1];
-    // Back-to-back lists of one type would read back as a single list.
-    if (prev && LIST_TYPES.has(node.type) && prev.type === node.type)
-      return blockAdf(node);
+    if (mergesWithPrevious(nodes, i)) return blockAdf(node);
     return blockNodeToMarkdown(node, 0, true);
   } catch {
     swapped.add(i);
@@ -1194,29 +1201,44 @@ function serialiseTopLevelBlock(
 
 /**
  * Parses the joined Markdown and returns the indices of top-level blocks that
- * don't render the same as the source. If the block count differs, every
- * block from the first mismatch onwards differs; if the parse throws, all do.
+ * don't render the same as the source. Blocks written as `""` produce no
+ * output, so only the others are compared, in order. If the block count
+ * differs, every block from the first mismatch onwards differs. If every
+ * compared pair matches, either the missing tail differs or, when there are
+ * extra parsed blocks, the last compared block not yet `swapped` does.
+ * If the parse throws, every block differs.
  */
-function differingBlocks(nodes: AdfNode[], blocks: string[]): number[] {
-  const all = nodes.map((_, i) => i);
+function differingBlocks(
+  nodes: AdfNode[],
+  blocks: string[],
+  swapped: Set<number>,
+): number[] {
+  const kept = nodes.map((_, i) => i).filter((i) => blocks[i] !== "");
   let parsed: AdfNode[];
   try {
-    parsed = markdownToAdf(blocks.filter((s) => s !== "").join("\n\n")).content;
+    parsed = markdownToAdf(kept.map((i) => blocks[i]).join("\n\n")).content;
   } catch {
-    return all;
+    return kept;
   }
-  const differs = (i: number): boolean => {
+  const differs = (k: number): boolean => {
     try {
-      return !rendersSame([parsed[i]!], [nodes[i]!]);
+      return !rendersSame([parsed[k]!], [nodes[kept[k]!]!]);
     } catch {
       return true;
     }
   };
-  if (parsed.length !== nodes.length) {
-    const first = all.find(differs) ?? Math.min(parsed.length, nodes.length);
-    return all.slice(first);
-  }
-  return all.filter(differs);
+  const positions = kept.map((_, k) => k);
+  if (parsed.length === kept.length)
+    return positions.filter(differs).map((k) => kept[k]!);
+  const compared = positions.slice(0, Math.min(parsed.length, kept.length));
+  const first = compared.find(differs);
+  if (first !== undefined) return kept.slice(first);
+  // Fewer parsed blocks: the uncompared tail was lost.
+  if (parsed.length < kept.length) return kept.slice(compared.length);
+  // More parsed blocks: an extra came from a compared block, likely the last.
+  for (let k = compared.length - 1; k >= 0; k--)
+    if (!swapped.has(kept[k]!)) return kept.slice(k);
+  return [];
 }
 
 export { normaliseForComparison, rendersSame } from "./compare.js";

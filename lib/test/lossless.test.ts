@@ -244,7 +244,7 @@ const text = (t: string) => ({ type: "text", text: t });
 const para = (t: string) => ({ type: "paragraph", content: [text(t)] });
 const doc = (...content: any[]) => ({ type: "doc", version: 1, content });
 
-/** Asserts that `input` round-trips and that block `i` was written as `<adf>`. */
+/** Asserts that `input` round-trips and that its Markdown contains `<adf>`; returns the Markdown. */
 function assertNetCatches(t: any, input: any): string {
   const markdown = adfToMarkdown(input);
   t.true(rendersSame(markdownToAdf(markdown), input), markdown);
@@ -326,4 +326,17 @@ test("safety net: 500 blocks convert in under 2 seconds", (t) => {
   t.log(`500 blocks: ${elapsed.toFixed(1)} ms`);
   t.true(elapsed < 2000, `${elapsed} ms`);
   t.true(rendersSame(markdownToAdf(md), input as any));
+});
+
+test("safety net: an unserialisable block doesn't swap the blocks after it", (t) => {
+  // A BigInt attribute makes `adfJson` throw, so the block is written as "".
+  const md = adfToMarkdown(
+    doc(
+      para("a"),
+      { ...para("b"), attrs: { foo: 1n } },
+      para("c"),
+      para("d"),
+    ) as any,
+  );
+  t.is(md, "a\n\nc\n\nd");
 });
