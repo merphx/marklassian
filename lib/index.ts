@@ -1029,7 +1029,10 @@ function blockNodeToMarkdown(
   if (node.marks?.length) return blockAdf(node);
   switch (node.type) {
     case "panel": {
-      const marker = PANEL_ALERT_MARKERS[node.attrs?.panelType];
+      const panelType = node.attrs?.panelType;
+      const marker = Object.hasOwn(PANEL_ALERT_MARKERS, panelType)
+        ? PANEL_ALERT_MARKERS[panelType]
+        : undefined;
       const content = node.content ?? [];
       if (
         !topLevel ||

@@ -2,7 +2,7 @@
 
 ## 2.0.0
 
-`adfToMarkdown` is now lossless by default: Markdown that goes back through `markdownToAdf` gives the same document. There's no opt-out. Upgrading changes the output for many documents, so this is a major release.
+`adfToMarkdown` is now lossless by default: Markdown that goes back through `markdownToAdf` gives the same document. There's no opt-out. If you display the output rather than convert it back, expect `<adf>` tags where 1.5.1 wrote lossy Markdown. Check your output for `<adf>` before you upgrade. Upgrading changes the output for many documents, so this is a major release.
 
 ### Breaking changes
 
@@ -14,21 +14,33 @@
     - code blocks with `language: ""` or several text nodes
     - empty paragraphs, and aligned or indented blocks
     - a heading with no `level` (invalid ADF)
-- `adfToMarkdown` also parses its own output and falls back to `<adf>` for any block that still doesn't round-trip, so it takes longer. It never throws. A node that can't be serialised as JSON at all (a BigInt or circular value, for example) is dropped from the output
-- Standard panels and GFM alerts now map to each other: info ↔ `NOTE`, note ↔ `IMPORTANT`, success ↔ `TIP`, warning ↔ `WARNING`, error ↔ `CAUTION`. Custom panels stay `<adf>`. Alerts only convert at document level, not inside lists, quotes or tables
-- `markdownToAdf`: an `orderedList` starting at 1 has no `attrs`, and a fence with no info string has no `language`. A ` ```text ` fence keeps `language: "text"`
-- `markdownToAdf`: adjacent text nodes with the same marks are merged, so escaped characters no longer split text. Non-breaking spaces are preserved
-- `markdownToAdf`: `**[x](u)**` keeps the link (marks `[strong, link]`), ``**`x`**`` gives `[code]` (it was `[strong]`), and a hard break inside emphasis or a link becomes `hardBreak`
-- `adfToMarkdown` writes `***x***` as `**_x_**`, and escapes more characters (`<`, `|`, `&` entities, autolink forms and line-start block openers)
-- `<adf>` JSON escapes `<` and `|` as `\u003c` and `\u007c`
+    - inline text with leading, trailing or repeated whitespace, marks in a non-standard order, hard breaks at a line edge or doubled, and adjacent lists of the same type
+- `adfToMarkdown` also parses its own output once more, plus once per pass that still finds a block that doesn't round-trip, and falls back to `<adf>` for any such block. 500 blocks take about 7 ms in the test suite. It never throws. If a block can't be serialised as JSON at all (it contains a BigInt or a circular value, for example), the whole top-level block is dropped from the output.
+- Standard panels and GFM alerts now map to each other in both directions (see the table below). `markdownToAdf` turns a top-level alert with a body into a `panel`, where it used to give a `blockquote`. A panel with a custom type, extra attributes, or content that needs `<adf>` stays `<adf>`. Alerts only convert at document level, not inside lists, quotes or tables.
+
+    | Panel type | Alert |
+    | --- | --- |
+    | info | `[!NOTE]` |
+    | note | `[!IMPORTANT]` |
+    | success | `[!TIP]` |
+    | warning | `[!WARNING]` |
+    | error | `[!CAUTION]` |
+
+- `markdownToAdf`: an `orderedList` starting at 1 has no `attrs`, and a fence with no info string has no `language`. A ` ```text ` fence keeps `language: "text"`.
+- `markdownToAdf`: adjacent text nodes with the same marks are merged, so escaped characters no longer split text. Non-breaking spaces are preserved.
+- `markdownToAdf`: `**[x](u)**` keeps the link (marks `[strong, link]`), ``**`x`**`` gives `[code]` (it was `[strong]`), and a hard break inside emphasis or a link becomes `hardBreak`.
+- `adfToMarkdown` writes `***x***` as `**_x_**`, and escapes more characters (`<`, `|`, `&` entities, autolink forms and line-start block openers).
+- `<adf>` JSON escapes `<` and `|` as `\u003c` and `\u007c`.
+
+Regenerate any stored `adfToMarkdown` or `markdownToAdf` output and snapshots. Use `rendersSame` to compare ADF without depending on these defaults.
 
 ### Bug Fixes
 
-- A list that starts at `0.` keeps `order: 0` instead of losing it
+- A list that starts at `0.` keeps `order: 0` instead of losing it.
 
 ### New Features
 
-- Exported `rendersSame(a, b)`, which says whether two ADF documents are equal under the library's rules (`localId` ignored, and explicit default `order: 1` or `language: "text"` equal to leaving them out). `normaliseForComparison` is exported too
+- New `rendersSame(a, b)` export: returns `true` when two ADF documents are equal under the library's rules (`localId` ignored except on `taskList` and `taskItem`, and explicit default `order: 1` or `language: "text"` equal to leaving them out). `normaliseForComparison`, which applies those rules, is exported too.
 
 ## 1.5.1
 
