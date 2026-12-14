@@ -212,11 +212,14 @@ function tokensToAdf(
             ],
           };
 
-        case "blockquote":
+        case "blockquote": {
+          const panel = parent === "doc" ? alertToPanel(token) : null;
+          if (panel) return panel;
           return {
             type: "blockquote",
             content: tokensToAdf(token.tokens, "blockquote"),
           };
+        }
 
         case "hr":
           return { type: "rule" };
@@ -236,6 +239,40 @@ function tokensToAdf(
     })
     .filter(Boolean)
     .flat() as AdfNode[];
+}
+
+/** GFM alert markers and the panel type each one stands for. */
+const ALERT_PANEL_TYPES: Record<string, string> = {
+  CAUTION: "error",
+  IMPORTANT: "note",
+  NOTE: "info",
+  TIP: "success",
+  WARNING: "warning",
+};
+
+const PANEL_ALERT_MARKERS = Object.fromEntries(
+  Object.entries(ALERT_PANEL_TYPES).map(([marker, type]) => [type, marker]),
+);
+
+/**
+ * Turns a blockquote into a panel when its raw first line is exactly a GFM
+ * alert marker and a body follows. Returns null otherwise, so the caller
+ * keeps the blockquote. The body is re-lexed from the raw text because the
+ * compact form puts it in the marker's own paragraph.
+ */
+function alertToPanel(token: RelaxedToken): AdfNode | null {
+  const lines = (token.raw as string).replace(/\n+$/, "").split("\n");
+  const match = /^ {0,3}> ?\[!([A-Z]+)\][ \t]*$/.exec(lines[0]!);
+  const panelType = match && ALERT_PANEL_TYPES[match[1]!];
+  if (!panelType) return null;
+  const body = lines
+    .slice(1)
+    .map((line) => line.replace(/^ {0,3}> ?/, ""))
+    .join("\n");
+  if (body.trim() === "") return null;
+  const content = tokensToAdf(marked.lexer(body), "blockquote");
+  if (content.length === 0) return null;
+  return { type: "panel", attrs: { panelType }, content };
 }
 
 function createMediaNode(token: Tokens.Image): AdfNode {
@@ -835,6 +872,8 @@ function inlineNodesToMarkdown(nodes?: AdfNode[], inTable = false): string {
 /** A node written as block `<adf>`. */
 const blockAdf = (node: AdfNode): string => `<adf>\n${adfJson(node)}\n</adf>`;
 
+const ADF_OPEN = "<adf>";
+
 const LIST_TYPES = new Set(["bulletList", "orderedList"]);
 
 /** True when a node has an attribute other than `localId`, which the comparison rule ignores. */
@@ -951,14 +990,18 @@ function isPlainTable(node: AdfNode): boolean {
  * Converts an array of block ADF nodes to Markdown, joining blocks with a
  * blank line.
  */
-function blockNodesToMarkdown(nodes: AdfNode[], indent = 0): string {
+function blockNodesToMarkdown(
+  nodes: AdfNode[],
+  indent = 0,
+  topLevel = false,
+): string {
   return nodes
     .map((node, i) => {
       const prev = nodes[i - 1];
       // Back-to-back lists of one type would read back as a single list.
       if (prev && LIST_TYPES.has(node.type) && prev.type === node.type)
         return blockAdf(node);
-      return blockNodeToMarkdown(node, indent);
+      return blockNodeToMarkdown(node, indent, topLevel);
     })
     .filter((s) => s !== "")
     .join("\n\n");
@@ -968,9 +1011,34 @@ function blockNodesToMarkdown(nodes: AdfNode[], indent = 0): string {
  * Converts a single block ADF node to a Markdown string. Unknown node types
  * fall back to an <adf> passthrough block.
  */
-function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
+function blockNodeToMarkdown(
+  node: AdfNode,
+  indent = 0,
+  topLevel = false,
+): string {
   if (node.marks?.length) return blockAdf(node);
   switch (node.type) {
+    case "panel": {
+      const marker = PANEL_ALERT_MARKERS[node.attrs?.panelType];
+      const content = node.content ?? [];
+      if (
+        !topLevel ||
+        !marker ||
+        Object.keys(node.attrs ?? {}).some(
+          (key) => key !== "localId" && key !== "panelType",
+        )
+      )
+        return blockAdf(node);
+      // Content that needs <adf> would not read back inside the alert.
+      const inner = blockNodesToMarkdown(content);
+      if (content.length === 0 || inner.includes(ADF_OPEN))
+        return blockAdf(node);
+      const quoted = inner
+        .split("\n")
+        .map((line) => (line ? `> ${line}` : ">"));
+      return [`> [!${marker}]`, ">", ...quoted].join("\n");
+    }
+
     case "heading": {
       const level = node.attrs?.level ?? 1;
       return `${"#".repeat(level)} ${inlineNodesToMarkdown(node.content)}`;
@@ -1068,7 +1136,7 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
  */
 export function adfToMarkdown(adf: AdfDocument | AdfNode[]): string {
   const nodes = Array.isArray(adf) ? adf : (adf.content ?? []);
-  return blockNodesToMarkdown(nodes);
+  return blockNodesToMarkdown(nodes, 0, true);
 }
 
 export { normaliseForComparison, rendersSame } from "./compare.js";

@@ -7,12 +7,15 @@ import losslessInline from "./fixtures/lossless-inline.json" with {
   type: "json",
 };
 
+import panels from "./fixtures/panels.json" with { type: "json" };
+
 // Cast avoids TypeScript errors under this project's tsconfig — see core-markdown.test.ts for pattern
 const test = anyTest as unknown as TestFn<void>;
 
 const fixtures = {
   "lossless-blocks": losslessBlocks,
   "lossless-inline": losslessInline,
+  panels,
 };
 
 for (const [name, doc] of Object.entries(fixtures)) {
@@ -163,4 +166,76 @@ test("code block ending in a newline round-trips as Markdown", (t) => {
   const markdown = adfToMarkdown(doc);
   t.false(markdown.includes(ADF));
   t.true(rendersSame(markdownToAdf(markdown), doc), markdown);
+});
+
+const panelMarkdown = adfToMarkdown(panels as any).split("\n\n");
+
+test("standard panels start with their alert marker", (t) => {
+  const markers = ["NOTE", "IMPORTANT", "TIP", "WARNING", "CAUTION"];
+  markers.forEach((m, i) => {
+    t.true(panelMarkdown[i]!.startsWith(`> [!${m}]`), panelMarkdown[i]);
+  });
+});
+
+test("custom-coloured panel is written as <adf>", (t) => {
+  t.true(
+    adfToMarkdown({
+      ...panels,
+      content: [panels.content[5]],
+    } as any).startsWith(ADF),
+  );
+});
+
+test("panel holding a list stays an alert", (t) => {
+  const md = adfToMarkdown({ ...panels, content: [panels.content[6]] } as any);
+  t.true(md.startsWith("> [!NOTE]"), md);
+});
+
+const warningPanel = (t: any, md: string) => {
+  const doc = markdownToAdf(md);
+  t.is(doc.content[0]!.type, "panel");
+  t.is(doc.content[0]!.attrs!.panelType, "warning");
+  t.is(doc.content[0]!.content![0]!.content![0]!.text, "Body");
+};
+
+test("compact alert parses to a panel", (t) => {
+  warningPanel(t, "> [!WARNING]\n> Body");
+});
+
+test("spaced alert parses to a panel", (t) => {
+  warningPanel(t, "> [!WARNING]\n>\n> Body");
+});
+
+test("alert marker with no body stays a blockquote", (t) => {
+  t.is(markdownToAdf("> [!NOTE]").content[0]!.type, "blockquote");
+});
+
+test("escaped alert marker stays a blockquote", (t) => {
+  t.is(markdownToAdf("> \\[!NOTE]\n> x").content[0]!.type, "blockquote");
+});
+
+test("alert inside a list item stays a blockquote", (t) => {
+  const doc = markdownToAdf("- item\n\n  > [!NOTE]\n  > x");
+  const item = doc.content[0]!.content![0]!;
+  t.true(item.content!.some((n) => n.type === "blockquote"));
+  t.false(JSON.stringify(doc).includes('"panel"'));
+});
+
+test("<adf> blockquote with marker text stays a blockquote", (t) => {
+  const doc = {
+    version: 1,
+    type: "doc",
+    content: [
+      {
+        type: "blockquote",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "[!NOTE]" }] },
+          { type: "paragraph", content: [{ type: "text", text: "x" }] },
+        ],
+      },
+    ],
+  } as any;
+  const md = adfToMarkdown(doc);
+  t.true(rendersSame(markdownToAdf(md), doc), md);
+  t.is(markdownToAdf(md).content[0]!.type, "blockquote");
 });
