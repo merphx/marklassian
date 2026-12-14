@@ -726,6 +726,70 @@
       "content": [
         {
           "type": "text",
+          "text": "end \\!"
+        },
+        {
+          "type": "text",
+          "text": "link",
+          "marks": [
+            {
+              "type": "link",
+              "attrs": {
+                "href": "https://example.com"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "amp href",
+          "marks": [
+            {
+              "type": "link",
+              "attrs": {
+                "href": "https://example.com/?a=1&amp;b=2"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "lt href",
+          "marks": [
+            {
+              "type": "link",
+              "attrs": {
+                "href": "https://example.com/&lt;x"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "write mailto:a@b.co or xmpp:a@b.co"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
           "text": "plain "
         },
         {

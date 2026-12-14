@@ -71,6 +71,10 @@ const inlineExpectations: [string, string][] = [
   ["href with space", "[spaced href](<https://example.com/a b>)"],
   ["href with parens", "[paren href](<https://example.com/a_(b)>)"],
   ["href with angle brackets", ADF],
+  ["escaped backslash before link", "end \\\\\\![link](https://example.com)"],
+  ["href with &amp;", "[amp href](https://example.com/?a=1&amp;b=2)"],
+  ["href with &lt;", "[lt href](https://example.com/&lt;x)"],
+  ["mailto and xmpp", "mailto:a\\@b.co or xmpp:a\\@b.co"],
   ["plain marks", "plain **bold** *italic* [link](https://example.com) `code`"],
   ["table pipes", "| a\\|b |\n| --- |\n| `c\\|d` |"],
 ];

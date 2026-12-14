@@ -821,7 +821,11 @@ function inlineNodesToMarkdown(nodes?: AdfNode[], inTable = false): string {
   }
   // `!` before a link would turn it into an image.
   for (let i = 1; i < pieces.length; i++) {
-    if (pieces[i]!.startsWith("[") && /(^|[^\\])!$/.test(pieces[i - 1]!)) {
+    // Only an even run of backslashes leaves the `!` unescaped.
+    if (
+      pieces[i]!.startsWith("[") &&
+      /(?:^|[^\\])(?:\\\\)*!$/.test(pieces[i - 1]!)
+    ) {
       pieces[i - 1] = `${pieces[i - 1]!.slice(0, -1)}\\!`;
     }
   }
@@ -938,6 +942,7 @@ function cellContentToMarkdown(cellContent: AdfNode[]): string {
   // space, so it needs no separator; adding one would read back as extra text.
   return (
     parts
+      // Pair each part with its node before filtering, while indexes still match.
       .map((part, i) => ({ part, para: cellContent[i]!.type === "paragraph" }))
       .filter(({ part }) => part)
       .reduce(
