@@ -1,5 +1,5 @@
 import anyTest, { type TestFn } from "ava";
-import { adfToMarkdown, markdownToAdf } from "../index";
+import { adfToMarkdown, markdownToAdf, rendersSame } from "../index";
 import { normalizeAdfForTesting } from "./test-helpers.js";
 
 // Round-trip fixture imports (used in Section 2)
@@ -437,7 +437,7 @@ test("nested bullet list", (t) => {
 });
 
 test("task list unchecked", (t) => {
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -453,13 +453,14 @@ test("task list unchecked", (t) => {
         ],
       },
     ],
-  });
-  t.true(result.startsWith("<adf>\n"));
-  t.true(result.includes('"state":"TODO"'));
+  } as any;
+  const result = adfToMarkdown(doc);
+  t.true(result.includes("<adf>"));
+  t.true(rendersSame(markdownToAdf(result), doc));
 });
 
 test("task list checked", (t) => {
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -475,9 +476,10 @@ test("task list checked", (t) => {
         ],
       },
     ],
-  });
-  t.true(result.startsWith("<adf>\n"));
-  t.true(result.includes('"state":"DONE"'));
+  } as any;
+  const result = adfToMarkdown(doc);
+  t.true(result.includes("<adf>"));
+  t.true(rendersSame(markdownToAdf(result), doc));
 });
 
 test("code block", (t) => {
@@ -581,7 +583,7 @@ test("table", (t) => {
 });
 
 test("mediaSingle", (t) => {
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -600,9 +602,10 @@ test("mediaSingle", (t) => {
         ],
       },
     ],
-  });
-  t.true(result.startsWith("<adf>\n"));
-  t.true(result.includes('"url":"https://example.com/img.png"'));
+  } as any;
+  const result = adfToMarkdown(doc);
+  t.true(result.includes("<adf>"));
+  t.true(rendersSame(markdownToAdf(result), doc));
 });
 
 test("rule", (t) => {
@@ -639,7 +642,7 @@ test("unknown inline node falls back to adf tag", (t) => {
   t.is(result, `<adf>${JSON.stringify(unknownNode)}</adf>`);
 });
 
-test("unknown inline node in heading makes the whole table block adf", (t) => {
+test("unknown inline node in heading falls back to inline adf tag", (t) => {
   const mention = {
     type: "mention",
     attrs: { id: "u1", text: "@Alice", accessLevel: "" },
@@ -658,7 +661,7 @@ test("unknown inline node in heading makes the whole table block adf", (t) => {
   t.is(result, `## Hello <adf>${JSON.stringify(mention)}</adf>`);
 });
 
-test("unknown inline node in bullet list item makes the whole table block adf", (t) => {
+test("unknown inline node in bullet list item falls back to inline adf tag", (t) => {
   const status = { type: "status", attrs: { text: "Done", color: "green" } };
   const result = adfToMarkdown({
     version: 1,
@@ -683,7 +686,7 @@ test("unknown inline node in bullet list item makes the whole table block adf", 
   t.is(result, `- Item <adf>${JSON.stringify(status)}</adf>`);
 });
 
-test("unknown inline node in ordered list item makes the whole table block adf", (t) => {
+test("unknown inline node in ordered list item falls back to inline adf tag", (t) => {
   const date = { type: "date", attrs: { timestamp: "1704067200000" } };
   const result = adfToMarkdown({
     version: 1,
@@ -708,7 +711,7 @@ test("unknown inline node in ordered list item makes the whole table block adf",
   t.is(result, `1. Due <adf>${JSON.stringify(date)}</adf>`);
 });
 
-test("unknown inline node in blockquote makes the whole table block adf", (t) => {
+test("unknown inline node in blockquote falls back to inline adf tag", (t) => {
   const emoji = { type: "emoji", attrs: { shortName: ":tada:", text: "🎉" } };
   const result = adfToMarkdown({
     version: 1,
@@ -746,15 +749,17 @@ test("accepts AdfNode array directly", (t) => {
   t.is(result, "Hello");
 });
 
-test("mediaSingle with no media child returns empty string", (t) => {
-  const result = adfToMarkdown({
+test("mediaSingle with no media child is block adf", (t) => {
+  const doc = {
     version: 1,
     type: "doc",
     content: [
       { type: "mediaSingle", attrs: { layout: "center" }, content: [] },
     ],
-  });
-  t.true(result.startsWith("<adf>\n"));
+  } as any;
+  const result = adfToMarkdown(doc);
+  t.true(result.includes("<adf>"));
+  t.true(rendersSame(markdownToAdf(result), doc));
 });
 
 // ---------------------------------------------------------------------------
@@ -1039,7 +1044,7 @@ test("table cell with bullet list makes the whole table block adf", (t) => {
       },
     ],
   };
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -1067,15 +1072,16 @@ test("table cell with bullet list makes the whole table block adf", (t) => {
         ],
       },
     ],
-  });
-  t.true(result.startsWith("<adf>\n"));
-  t.true(result.includes(JSON.stringify(list)));
+  } as any;
+  const result = adfToMarkdown(doc);
+  t.true(result.includes("<adf>"));
+  t.true(rendersSame(markdownToAdf(result), doc));
 });
 
 test("table cell with two paragraphs makes the whole table block adf", (t) => {
   const p1 = { type: "paragraph", content: [{ type: "text", text: "First" }] };
   const p2 = { type: "paragraph", content: [{ type: "text", text: "Second" }] };
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -1100,9 +1106,10 @@ test("table cell with two paragraphs makes the whole table block adf", (t) => {
         ],
       },
     ],
-  });
-  t.true(result.startsWith("<adf>\n"));
-  t.true(result.includes(JSON.stringify([p1, p2]).slice(1, -1)));
+  } as any;
+  const result = adfToMarkdown(doc);
+  t.true(result.includes("<adf>"));
+  t.true(rendersSame(markdownToAdf(result), doc));
 });
 
 test("table cell with paragraph, block node, and paragraph makes the whole table block adf", (t) => {
@@ -1117,7 +1124,7 @@ test("table cell with paragraph, block node, and paragraph makes the whole table
       },
     ],
   };
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -1157,9 +1164,10 @@ test("table cell with paragraph, block node, and paragraph makes the whole table
         ],
       },
     ],
-  });
-  t.true(result.startsWith("<adf>\n"));
-  t.true(result.includes(JSON.stringify(list)));
+  } as any;
+  const result = adfToMarkdown(doc);
+  t.true(result.includes("<adf>"));
+  t.true(rendersSame(markdownToAdf(result), doc));
 });
 
 // --- Naive block rendering: always uses <adf>, even for representable content ---
@@ -1170,7 +1178,7 @@ test("table cell with heading node makes the whole table block adf", (t) => {
     attrs: { level: 2 },
     content: [{ type: "text", text: "Section" }],
   };
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -1195,9 +1203,10 @@ test("table cell with heading node makes the whole table block adf", (t) => {
         ],
       },
     ],
-  });
-  t.true(result.startsWith("<adf>\n"));
-  t.true(result.includes(JSON.stringify(heading)));
+  } as any;
+  const result = adfToMarkdown(doc);
+  t.true(result.includes("<adf>"));
+  t.true(rendersSame(markdownToAdf(result), doc));
 });
 
 test("table cell with single-item bullet list makes the whole table block adf", (t) => {
@@ -1212,7 +1221,7 @@ test("table cell with single-item bullet list makes the whole table block adf", 
       },
     ],
   };
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -1237,9 +1246,10 @@ test("table cell with single-item bullet list makes the whole table block adf", 
         ],
       },
     ],
-  });
-  t.true(result.startsWith("<adf>\n"));
-  t.true(result.includes(JSON.stringify(list)));
+  } as any;
+  const result = adfToMarkdown(doc);
+  t.true(result.includes("<adf>"));
+  t.true(rendersSame(markdownToAdf(result), doc));
 });
 
 // ---------------------------------------------------------------------------

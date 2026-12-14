@@ -571,6 +571,215 @@
           "text": "let a = 1;"
         }
       ]
+    },
+    {
+      "type": "table",
+      "attrs": {
+        "localId": "t1"
+      },
+      "content": [
+        {
+          "type": "tableRow",
+          "attrs": {
+            "localId": "r1"
+          },
+          "content": [
+            {
+              "type": "tableHeader",
+              "attrs": {
+                "localId": "h1"
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "h"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "tableRow",
+          "attrs": {
+            "localId": "r2"
+          },
+          "content": [
+            {
+              "type": "tableCell",
+              "attrs": {
+                "localId": "c1"
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "c"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "sep"
+        }
+      ]
+    },
+    {
+      "type": "bulletList",
+      "content": [
+        {
+          "type": "listItem",
+          "attrs": {
+            "localId": "i1",
+            "extra": "x"
+          },
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "item attrs"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "sep"
+        }
+      ]
+    },
+    {
+      "type": "bulletList",
+      "content": [
+        {
+          "type": "listItem",
+          "content": [
+            {
+              "type": "paragraph",
+              "attrs": {
+                "extra": "x"
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "para attrs"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "sep"
+        }
+      ]
+    },
+    {
+      "type": "bulletList",
+      "attrs": {
+        "extra": "x"
+      },
+      "content": [
+        {
+          "type": "listItem",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "list attrs"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "sep"
+        }
+      ]
+    },
+    {
+      "type": "bulletList",
+      "attrs": {
+        "localId": "l1"
+      },
+      "content": [
+        {
+          "type": "listItem",
+          "attrs": {
+            "localId": "i2"
+          },
+          "content": [
+            {
+              "type": "paragraph",
+              "attrs": {
+                "localId": "p1"
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "local ids"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "codeBlock",
+      "attrs": {
+        "language": ""
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "empty language"
+        }
+      ]
+    },
+    {
+      "type": "media",
+      "attrs": {
+        "type": "external",
+        "url": "https://example.com/b.png",
+        "alt": "b"
+      }
     }
   ]
 }

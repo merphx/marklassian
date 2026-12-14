@@ -123,6 +123,17 @@ const blockExpectations: [string, string][] = [
   ["plain bullet list", "- x\n  1. nested\n- y"],
   ["plain ordered list", "3. one\n4. two"],
   ["plain code block", "```ts\nlet a = 1;\n```"],
+  ["table with only localIds", "| h |\n| --- |\n| c |"],
+  ["sep 1", "sep"],
+  ["list item with attrs", BLOCK_ADF],
+  ["sep 2", "sep"],
+  ["list item paragraph with attrs", BLOCK_ADF],
+  ["sep 3", "sep"],
+  ["list with other attrs", BLOCK_ADF],
+  ["sep 4", "sep"],
+  ["list with only localIds", "- local ids"],
+  ["code block with empty language", BLOCK_ADF],
+  ["stray media", BLOCK_ADF],
 ];
 
 const blockBlocks = adfToMarkdown(losslessBlocks as any).split("\n\n");
@@ -139,4 +150,17 @@ blockExpectations.forEach(([name, expected], i) => {
       out,
     );
   });
+});
+
+test("code block ending in a newline round-trips as Markdown", (t) => {
+  const doc = {
+    version: 1,
+    type: "doc",
+    content: [
+      { type: "codeBlock", content: [{ type: "text", text: "line\n" }] },
+    ],
+  } as any;
+  const markdown = adfToMarkdown(doc);
+  t.false(markdown.includes(ADF));
+  t.true(rendersSame(markdownToAdf(markdown), doc), markdown);
 });

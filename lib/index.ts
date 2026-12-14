@@ -837,11 +837,16 @@ const blockAdf = (node: AdfNode): string => `<adf>\n${adfJson(node)}\n</adf>`;
 
 const LIST_TYPES = new Set(["bulletList", "orderedList"]);
 
-/** True when a paragraph is non-empty and carries no marks of its own. */
+/** True when a node has an attribute other than `localId`, which the comparison rule ignores. */
+const hasAttrsBesidesLocalId = (node: AdfNode): boolean =>
+  Object.keys(node.attrs ?? {}).some((key) => key !== "localId");
+
+/** True when a paragraph is non-empty and carries no marks or attributes of its own. */
 function isPlainParagraph(node: AdfNode): boolean {
   return (
     node.type === "paragraph" &&
     !node.marks?.length &&
+    !hasAttrsBesidesLocalId(node) &&
     (node.content?.length ?? 0) > 0
   );
 }
@@ -853,9 +858,19 @@ function isPlainParagraph(node: AdfNode): boolean {
  */
 function isPlainList(node: AdfNode): boolean {
   if (node.marks?.length) return false;
+  if (
+    Object.keys(node.attrs ?? {}).some((k) => k !== "localId" && k !== "order")
+  )
+    return false;
   return (node.content ?? []).every((item) => {
     const [first, ...rest] = item.content ?? [];
-    if (item.type !== "listItem" || !first || !isPlainParagraph(first))
+    if (
+      item.type !== "listItem" ||
+      item.marks?.length ||
+      hasAttrsBesidesLocalId(item) ||
+      !first ||
+      !isPlainParagraph(first)
+    )
       return false;
     return rest.every(
       (child, i) =>
@@ -899,7 +914,7 @@ function isPlainCodeBlock(node: AdfNode): boolean {
     ([key, value]) =>
       key === "language" &&
       typeof value === "string" &&
-      /^[^\s`]*$/.test(value),
+      /^[^\s`]+$/.test(value),
   );
 }
 
@@ -909,20 +924,18 @@ function isPlainCodeBlock(node: AdfNode): boolean {
  * cells that each hold one plain paragraph without a line break.
  */
 function isPlainTable(node: AdfNode): boolean {
-  if (node.attrs && Object.keys(node.attrs).length > 0) return false;
-  if (node.marks?.length) return false;
+  if (hasAttrsBesidesLocalId(node) || node.marks?.length) return false;
   const rows = node.content ?? [];
   const width = rows[0]?.content?.length ?? 0;
   if (rows.length === 0 || width === 0) return false;
   return rows.every((row, r) => {
-    if (row.type !== "tableRow" || (row.attrs && Object.keys(row.attrs).length))
-      return false;
+    if (row.type !== "tableRow" || hasAttrsBesidesLocalId(row)) return false;
     const cells = row.content ?? [];
     return (
       cells.length === width &&
       cells.every((cell) => {
         if (cell.type !== (r === 0 ? "tableHeader" : "tableCell")) return false;
-        if (cell.attrs && Object.keys(cell.attrs).length > 0) return false;
+        if (hasAttrsBesidesLocalId(cell)) return false;
         const [only] = cell.content ?? [];
         return (
           cell.content?.length === 1 &&
@@ -1036,9 +1049,6 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
       }
       return output.join("\n");
     }
-
-    case "media":
-      return `![${node.attrs?.alt ?? ""}](${node.attrs?.url ?? ""})`;
 
     case "rule":
       return "---";
