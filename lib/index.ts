@@ -1150,6 +1150,20 @@ function blockNodeToMarkdown(
  * Never throws. Input is assumed to be trusted Atlassian API output. Unknown
  * node types are serialized as <adf> passthrough blocks so they survive the
  * round-trip losslessly. Missing or malformed fields fall back to safe defaults.
+ *
+ * The output is parsed once, and each block that doesn't render the same as
+ * its source is rewritten as `<adf>`. One check is enough because top-level
+ * blocks, joined by a blank line, can't change how a neighbour parses:
+ * 1. Lists: a following list of the same type is written as `<adf>`
+ *    (`mergesWithPrevious`), and text starting a line with whitespace becomes
+ *    inline `<adf>` (`needsInlineAdf`), so no block joins a list item.
+ * 2. Link reference definitions: text escapes `[` (`TEXT_ESCAPES`).
+ * 3. HTML blocks: text escapes `<` (`TEXT_ESCAPES`) and `adfJson` writes it
+ *    as `\u003c`, so no HTML block that runs across blank lines can open.
+ * 4. Fenced code: the fence is longer than any line that could close it
+ *    (`codeBlock` case), and `isPlainCodeBlock` rejects unsafe languages.
+ * 5. Block `<adf>`: its JSON is one line, so it ends at the next blank line.
+ * `test/self-contained.test.ts` checks this on random documents.
  */
 export function adfToMarkdown(adf: AdfDocument | AdfNode[]): string {
   let nodes: AdfNode[];
@@ -1159,22 +1173,9 @@ export function adfToMarkdown(adf: AdfDocument | AdfNode[]): string {
   } catch {
     return "";
   }
-  const swapped = new Set<number>();
-  const blocks = nodes.map((node, i) =>
-    serialiseTopLevelBlock(nodes, i, swapped),
-  );
-  // Terminates because the `!swapped.has(i)` filter means each pass either
-  // swaps a block not swapped before or stops, and there are finitely many.
-  for (;;) {
-    const differing = differingBlocks(nodes, blocks, swapped).filter(
-      (i) => !swapped.has(i),
-    );
-    if (differing.length === 0) break;
-    for (const i of differing) {
-      swapped.add(i);
-      blocks[i] = safeBlockAdf(nodes[i]!);
-    }
-  }
+  const blocks = nodes.map((_, i) => serialiseTopLevelBlock(nodes, i));
+  for (const i of differingBlocks(nodes, blocks))
+    blocks[i] = safeBlockAdf(nodes[i]!);
   return blocks.filter((s) => s !== "").join("\n\n");
 }
 
@@ -1189,37 +1190,27 @@ function safeBlockAdf(node: AdfNode): string {
 
 /**
  * Serialises top-level block `i`, as `blockNodesToMarkdown` would. A block
- * whose serialiser throws is written as `<adf>` and marked as swapped.
+ * whose serialiser throws is written as `<adf>`.
  */
-function serialiseTopLevelBlock(
-  nodes: AdfNode[],
-  i: number,
-  swapped: Set<number>,
-): string {
+function serialiseTopLevelBlock(nodes: AdfNode[], i: number): string {
   try {
     const node = nodes[i]!;
     if (mergesWithPrevious(nodes, i)) return blockAdf(node);
     return blockNodeToMarkdown(node, 0, true);
   } catch {
-    swapped.add(i);
     return safeBlockAdf(nodes[i]!);
   }
 }
 
 /**
- * Parses the joined Markdown and returns the indices of top-level blocks that
- * don't render the same as the source. Blocks written as `""` produce no
+ * Parses the joined Markdown once and returns the indices of top-level blocks
+ * that don't render the same as the source. Blocks written as `""` produce no
  * output, so only the others are compared, in order. If the block count
- * differs, every block from the first mismatch onwards differs. If every
- * compared pair matches, either the missing tail differs or, when there are
- * extra parsed blocks, the last compared block not yet `swapped` does.
- * If the parse throws, every block differs.
+ * differs, which the argument above `adfToMarkdown` rules out, every block
+ * from the first mismatch to the end differs. If the parse throws, every
+ * block differs.
  */
-function differingBlocks(
-  nodes: AdfNode[],
-  blocks: string[],
-  swapped: Set<number>,
-): number[] {
+function differingBlocks(nodes: AdfNode[], blocks: string[]): number[] {
   const kept = nodes.map((_, i) => i).filter((i) => blocks[i] !== "");
   let parsed: AdfNode[];
   try {
@@ -1238,14 +1229,9 @@ function differingBlocks(
   if (parsed.length === kept.length)
     return positions.filter(differs).map((k) => kept[k]!);
   const compared = positions.slice(0, Math.min(parsed.length, kept.length));
-  const first = compared.find(differs);
-  if (first !== undefined) return kept.slice(first);
-  // Fewer parsed blocks: the uncompared tail was lost.
-  if (parsed.length < kept.length) return kept.slice(compared.length);
-  // More parsed blocks: an extra came from a compared block, likely the last.
-  for (let k = compared.length - 1; k >= 0; k--)
-    if (!swapped.has(kept[k]!)) return kept.slice(k);
-  return [];
+  const first = compared.find(differs) ?? compared.length;
+  // Extra parsed blocks with every pair matching: the last block made them.
+  return kept.slice(Math.min(first, kept.length - 1));
 }
 
 export { normaliseForComparison, rendersSame } from "./compare.js";
