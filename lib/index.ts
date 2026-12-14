@@ -541,218 +541,291 @@ function getSafeText(token: RelaxedToken): string {
     return token.text
       .replace(/\n$/, "")
       .replace(/\n/g, " ")
-      .replace(/\s+/g, " ");
+      .replace(/[ \t\r\f\v]+/g, " ");
   }
 
   return "";
 }
 
-function getMarks(
-  token: RelaxedToken,
-  marks: Record<string, AdfMark> = {},
-): AdfMark[] {
-  if (token.type === "em" && !marks.em) {
-    marks.em = { type: "em" };
-  }
+/** Text nodes lifted verbatim from an `<adf>` tag: never merged with a neighbour. */
+const fromAdfTag = new WeakSet<AdfNode>();
 
-  if (token.type === "strong" && !marks.strong) {
-    marks.strong = { type: "strong" };
-  }
+/** Appends `mark` unless a mark of that type is already present. */
+function withMark(marks: AdfMark[], mark: AdfMark): AdfMark[] {
+  return marks.some((m) => m.type === mark.type) ? marks : [...marks, mark];
+}
 
-  if (token.type === "del" && !marks.strike) {
-    marks.strike = { type: "strike" };
-  }
-
-  if (token.type === "link") {
-    marks.link = {
-      type: "link",
-      attrs: { href: token.href },
-    };
-  }
-
-  if (token.type === "codespan" && !marks.code) {
-    marks.code = { type: "code" };
-  }
-
-  const nextToken = token.tokens?.[0];
-  const tokensLength = token.tokens?.length ?? 0;
-
-  // Only continue recursion if there is only one nested token
-  if (nextToken && tokensLength === 1) {
-    return getMarks(nextToken, marks);
-  }
-
-  const resolvedMarks = Object.values(marks);
-
-  if (marks.code) {
-    // Code Inline mark only supports a link or annotation mark
-    return resolvedMarks.filter(
-      (mark) => mark.type === "link" || mark.type === "code",
-    );
-  }
-
-  return resolvedMarks;
+/** A text node, omitting `marks` when there are none; code keeps only `link` beside it. */
+function textNode(text: string, marks: AdfMark[]): AdfNode {
+  const kept = marks.some((m) => m.type === "code")
+    ? marks.filter((m) => m.type === "link" || m.type === "code")
+    : marks;
+  return kept.length > 0
+    ? { type: "text", text, marks: kept }
+    : { type: "text", text };
 }
 
 /**
- * Resolves a single inline token to ADF node(s), accumulating marks as it
- * recurses into nested emphasis spans.
+ * Resolves a single inline token to ADF node(s), accumulating marks from the
+ * outermost to the innermost as it recurses into emphasis and link spans.
  *
  * - adf_inline tokens are parsed and emitted as their ADF node(s) directly,
- *   with no marks applied (ADF inline nodes such as mention and date are not
- *   text nodes and cannot carry marks).
- * - em/strong/del tokens recurse into their children, merging the token's mark
- *   into the inherited marks accumulator so all ancestors' marks are preserved.
- * - All other tokens are emitted as a single text node carrying the given marks.
- *
- * The marks parameter is only supplied during recursion; top-level callers omit it.
+ *   with no marks applied.
+ * - em/strong/del/link tokens recurse into their children, adding their mark.
+ * - codespan, escape and text tokens become one text node carrying the marks.
  */
 function resolveInlineToken(
   token: RelaxedToken,
   marks: AdfMark[] = [],
 ): AdfNode[] {
-  if (token.type === "adf_inline") {
-    const node = parseAdfTag(`<adf>${(token as AdfInlineToken).adfJson}</adf>`);
-    if (!node) return [];
-    return Array.isArray(node) ? node : [node];
+  switch (token.type) {
+    case "adf_inline": {
+      const node = parseAdfTag(
+        `<adf>${(token as AdfInlineToken).adfJson}</adf>`,
+      );
+      if (!node) return [];
+      const nodes = Array.isArray(node) ? node : [node];
+      nodes.forEach((n) => fromAdfTag.add(n));
+      return nodes;
+    }
+    case "em":
+    case "strong":
+    case "del":
+    case "link": {
+      const mark: AdfMark =
+        token.type === "link"
+          ? { type: "link", attrs: { href: (token as Tokens.Link).href } }
+          : { type: token.type === "del" ? "strike" : token.type };
+      const accumulated = withMark(marks, mark);
+      if (!token.tokens?.length)
+        return [textNode(getSafeText(token), accumulated)];
+      return token.tokens.flatMap((t) => resolveInlineToken(t, accumulated));
+    }
+    case "codespan":
+      return [textNode(getSafeText(token), withMark(marks, { type: "code" }))];
+    case "escape":
+      return [textNode((token as Tokens.Escape).text, marks)];
+    case "br":
+      return [{ type: "hardBreak" }];
+    case "text":
+      if (token.tokens) {
+        return token.tokens.flatMap((t) => resolveInlineToken(t, marks));
+      }
+      return [textNode(getSafeText(token), marks)];
+    default:
+      return [];
   }
-
-  const markForType: Record<string, AdfMark> = {
-    em: { type: "em" },
-    strong: { type: "strong" },
-    del: { type: "strike" },
-  };
-
-  const ownMark = markForType[token.type];
-  if (ownMark && token.tokens?.length) {
-    const accumulated = [...marks, ownMark];
-    return token.tokens.flatMap((t) => resolveInlineToken(t, accumulated));
-  }
-
-  return [{ type: "text", text: getSafeText(token), marks }];
 }
 
-function inlineToAdf(tokens?: RelaxedToken[]): AdfNode[] {
-  if (!tokens) return [];
-
-  return tokens
-    .flatMap((token) => {
-      switch (token.type) {
-        case "text":
-          if (token.tokens) {
-            return inlineToAdf(token.tokens);
-          }
-          return [
-            {
-              type: "text",
-              text: getSafeText(token),
-              ...(token.tokens ? { content: inlineToAdf(token.tokens) } : {}),
-            },
-          ];
-
-        case "em":
-          return resolveInlineToken(token);
-
-        case "strong":
-          return resolveInlineToken(token);
-
-        case "del":
-          return resolveInlineToken(token);
-
-        case "link":
-          return [
-            {
-              type: "text",
-              text: getSafeText(token),
-              marks: getMarks(token),
-            },
-          ];
-
-        case "codespan":
-          return [
-            {
-              type: "text",
-              text: getSafeText(token),
-              marks: getMarks(token),
-            },
-          ];
-
-        case "escape":
-          return [
-            {
-              type: "text",
-              text: token.text,
-            },
-          ];
-
-        case "br":
-          return [{ type: "hardBreak" }];
-
-        case "adf_inline":
-          return resolveInlineToken(token);
-
-        default:
-          return [];
-      }
-    })
-    .filter((node) => {
-      if (node.type === "text" && !node.text) {
-        return false;
-      }
-
-      return true;
-    });
+/** True when two mark lists are identical, in order. */
+function sameMarks(a?: AdfMark[], b?: AdfMark[]): boolean {
+  return JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 }
 
 /**
- * Converts an array of inline ADF nodes to a Markdown string, applying
- * marks inside-out.
+ * Converts inline tokens to ADF. Adjacent text nodes with the same marks are
+ * merged, so text split by escapes (`a\*b`) comes back as one node; nodes from
+ * an `<adf>` tag are kept as written.
  */
-function inlineNodesToMarkdown(nodes?: AdfNode[]): string {
+function inlineToAdf(tokens?: RelaxedToken[]): AdfNode[] {
+  if (!tokens) return [];
+  const out: AdfNode[] = [];
+  for (const node of tokens.flatMap((t) => resolveInlineToken(t))) {
+    if (node.type === "text" && !node.text) continue;
+    const last = out[out.length - 1];
+    if (
+      last?.type === "text" &&
+      node.type === "text" &&
+      !fromAdfTag.has(last) &&
+      !fromAdfTag.has(node) &&
+      sameMarks(last.marks, node.marks)
+    ) {
+      out[out.length - 1] = { ...last, text: `${last.text}${node.text}` };
+    } else {
+      out.push(node);
+    }
+  }
+  return out;
+}
+
+/** Mark types Markdown can express. */
+const MARKDOWN_MARKS = new Set(["code", "em", "link", "strike", "strong"]);
+
+/** Whitespace the parser collapses or trims: any ASCII whitespace but a single space. */
+const COLLAPSIBLE_WHITESPACE = /[\t\n\r\f\v]| {2,}/;
+
+/** Escapes applied to text anywhere outside code, in order. */
+const TEXT_ESCAPES: [RegExp, string][] = [
+  [/[\\*_`~\[|<]/g, "\\$&"],
+  [/&(?=[A-Za-z][A-Za-z0-9]*;|#[0-9]+;|#[xX][0-9A-Fa-f]+;)/g, "\\&"],
+  [/\b(https?|ftp):(?=\/\/)/gi, "$1\\:"],
+  [/\b(www)\.(?=[A-Za-z0-9-])/gi, "$1\\."],
+  [/(?<=[A-Za-z0-9._+-])@(?=[A-Za-z0-9_-])/g, "\\@"],
+];
+
+/** Escapes for a line's first text: block openers (`#`, `-`, `>`, `1.` …) followed by a space, tab or the end. */
+const LINE_START_ESCAPES: [RegExp, string][] = [
+  [/^([#\-+=])(?=\1*(?:[ \t]|$))/, "\\$1"],
+  [/^>/, "\\>"],
+  [/^(\d{1,9})([.)])(?=[ \t]|$)/, "$1\\$2"],
+];
+
+/** Wraps a text node in `<adf>`. */
+const inlineAdf = (node: AdfNode): string => `<adf>${adfJson(node)}</adf>`;
+
+/**
+ * True when a node can't be written as Markdown, judged from the node, its
+ * marks and its neighbours.
+ */
+function needsInlineAdf(
+  node: AdfNode,
+  prev: AdfNode | undefined,
+  next: AdfNode | undefined,
+): boolean {
+  if (node.type === "hardBreak") {
+    // A break at either edge is dropped; two in a row make a blank line.
+    return !prev || !next || next.type === "hardBreak";
+  }
+  if (node.type !== "text") return true;
+  const text = node.text ?? "";
+  const marks = node.marks ?? [];
+  const types = marks.map((m) => m.type);
+  const link = marks.find((m) => m.type === "link");
+  const href = String(link?.attrs?.href ?? "");
+
+  if (text === "") return true;
+  if (types.some((t) => !MARKDOWN_MARKS.has(t))) return true;
+  if (new Set(types).size !== types.length) return true;
+  if (
+    marks.some(
+      (m) => m.type !== "link" && m.attrs && Object.keys(m.attrs).length,
+    )
+  )
+    return true;
+  if (
+    link &&
+    (types[0] !== "link" ||
+      Object.keys(link.attrs ?? {}).some((k) => k !== "href"))
+  )
+    return true;
+  if (link && /[<>\\\n]/.test(href)) return true;
+  if (types.includes("code") && types.some((t) => t !== "code" && t !== "link"))
+    return true;
+  if (types.includes("code") && (/`/.test(text) || /^ | $/.test(text)))
+    return true;
+
+  if (prev?.type === "text" && sameMarks(prev.marks, node.marks)) return true;
+
+  if (COLLAPSIBLE_WHITESPACE.test(text)) return true;
+  const lineStart = !prev || prev.type === "hardBreak";
+  const lineEnd = !next || next.type === "hardBreak";
+  if (lineStart && /^\s/.test(text)) return true;
+  if (lineEnd && /\s$/.test(text)) return true;
+  if (
+    types.some((t) => t === "strong" || t === "em" || t === "strike") &&
+    /^\s|\s$/.test(text)
+  )
+    return true;
+  return false;
+}
+
+/** Writes `text` with its marks as Markdown, outermost mark first. */
+function markedText(
+  node: AdfNode,
+  lineStart: boolean,
+  inTable: boolean,
+): string {
+  const marks = node.marks ?? [];
+  let text = node.text ?? "";
+  if (marks.some((m) => m.type === "code")) {
+    text = `\`${inTable ? text.replace(/\|/g, "\\|") : text}\``;
+  } else {
+    for (const [pattern, replacement] of TEXT_ESCAPES) {
+      text = text.replace(pattern, replacement);
+    }
+    if (marks.some((m) => m.type === "link")) text = text.replace(/\]/g, "\\]");
+    if (lineStart && marks.length === 0) {
+      for (const [pattern, replacement] of LINE_START_ESCAPES) {
+        text = text.replace(pattern, replacement);
+      }
+    }
+  }
+  for (let i = marks.length - 1; i >= 0; i--) {
+    const mark = marks[i]!;
+    if (mark.type === "strike") text = `~~${text}~~`;
+    if (mark.type === "em") {
+      const delimiter = marks[i - 1]?.type === "strong" ? "_" : "*";
+      text = `${delimiter}${text}${delimiter}`;
+    }
+    if (mark.type === "strong") text = `**${text}**`;
+    if (mark.type === "link") {
+      const href = String(mark.attrs?.href ?? "");
+      const target =
+        /[ ()]/.test(href) || (inTable && href.includes("|"))
+          ? `<${href}>`
+          : href;
+      text = `[${text}](${inTable ? target.replace(/\|/g, "\\|") : target})`;
+    }
+  }
+  return text;
+}
+
+/** Punctuation or symbol, per CommonMark's flanking rules. */
+const isPunctuation = (ch: string): boolean => /[\p{P}\p{S}]/u.test(ch);
+
+/**
+ * True when an emphasis span (`**`, `*`, `_`, `~~`) written beside `before` and
+ * `after` would fail to open or close: punctuation just inside a delimiter needs
+ * whitespace or punctuation just outside it.
+ */
+function delimitersBreak(
+  piece: string,
+  before: string,
+  after: string,
+): boolean {
+  const open = piece.match(/^(\*+|_+|~+)/)?.[1];
+  if (!open) return false;
+  const close = piece.match(/(\*+|_+|~+)$/)?.[1] ?? "";
+  const first = piece[open.length] ?? "";
+  const last = piece[piece.length - close.length - 1] ?? "";
+  const loose = (ch: string) => ch === "" || /\s/.test(ch) || isPunctuation(ch);
+  if (before && before.slice(-1) === open[0]) return true;
+  if (after && after[0] === close[0]) return true;
+  if (isPunctuation(first) && !loose(before.slice(-1))) return true;
+  if (isPunctuation(last) && !loose(after.slice(0, 1))) return true;
+  return false;
+}
+
+/**
+ * Converts an array of inline ADF nodes to a Markdown string. Each node is
+ * written as Markdown only when it reads back unchanged; otherwise as inline
+ * `<adf>`. The decision uses the node, its marks and its neighbours: the
+ * serialiser never parses its own output.
+ */
+function inlineNodesToMarkdown(nodes?: AdfNode[], inTable = false): string {
   if (!nodes) return "";
-  return nodes
-    .map((node) => {
-      if (node.type === "hardBreak") return "  \n";
-      if (node.type !== "text") {
-        // Unknown inline node — fall back to <adf> passthrough
-        return `<adf>${adfJson(node)}</adf>`;
-      }
-      let text = node.text ?? "";
-      const marks = node.marks ?? [];
-      const hasCode = marks.some((m) => m.type === "code");
-      const hasStrike = marks.some((m) => m.type === "strike");
-      const hasEm = marks.some((m) => m.type === "em");
-      const hasStrong = marks.some((m) => m.type === "strong");
-      const linkMark = marks.find((m) => m.type === "link");
-      // Escape Markdown-special characters so they survive a round-trip
-      // through markdownToAdf without being interpreted as formatting.
-      // We always escape the raw text content, whether or not marks are
-      // present — a marked node like bold "*bold*" must escape the inner
-      // asterisks to avoid them being interpreted as italic delimiters when
-      // the bold wrapping is applied.
-      // Trade-off: the emitted Markdown may not exactly match any original
-      // Markdown source (e.g. bold+italic "text" always emits ***text***
-      // regardless of which delimiter pair was used originally), but it
-      // guarantees a lossless ADF → MD → ADF round-trip, which is the
-      // contract we care about.
-      if (marks.length === 0) {
-        text = text.replace(/[\\*_`~\[]/g, "\\$&");
-      } else {
-        // Inside a mark, only escape * and _ — these are the characters that
-        // can form unintended emphasis delimiters when the mark wrapper is
-        // applied. Other special characters (`, ~, \, [) are already safely
-        // contained within the outer mark delimiters.
-        text = text.replace(/[*_]/g, "\\$&");
-      }
-      // Apply marks inside-out: code → strike → em → strong → link.
-      if (hasCode) text = `\`${text}\``;
-      if (hasStrike) text = `~~${text}~~`;
-      if (hasEm) text = `*${text}*`;
-      if (hasStrong) text = `**${text}**`;
-      if (linkMark) text = `[${text}](${linkMark.attrs?.href ?? ""})`;
-      return text;
-    })
-    .join("");
+  const pieces = nodes.map((node, i) => {
+    const prev = nodes[i - 1];
+    if (needsInlineAdf(node, prev, nodes[i + 1])) return inlineAdf(node);
+    if (node.type === "hardBreak") return "  \n";
+    return markedText(node, !prev || prev.type === "hardBreak", inTable);
+  });
+  // Emphasis delimiters depend on the characters either side, so check each
+  // span against its neighbours' final text. Swapping a span for `<adf>` puts
+  // punctuation beside its neighbours, which never breaks them.
+  for (let i = 0; i < pieces.length; i++) {
+    const before = pieces[i - 1] ?? "";
+    const after = pieces[i + 1] ?? "";
+    if (delimitersBreak(pieces[i]!, before, after))
+      pieces[i] = inlineAdf(nodes[i]!);
+  }
+  // `!` before a link would turn it into an image.
+  for (let i = 1; i < pieces.length; i++) {
+    if (pieces[i]!.startsWith("[") && /(^|[^\\])!$/.test(pieces[i - 1]!)) {
+      pieces[i - 1] = `${pieces[i - 1]!.slice(0, -1)}\\!`;
+    }
+  }
+  return pieces.join("");
 }
 
 /**
@@ -834,7 +907,7 @@ function cellContentToMarkdown(cellContent: AdfNode[]): string {
 
   // Simple case: single paragraph — render inline content directly.
   if (cellContent.length === 1 && cellContent[0]!.type === "paragraph") {
-    return inlineNodesToMarkdown(cellContent[0]!.content) || " ";
+    return inlineNodesToMarkdown(cellContent[0]!.content, true) || " ";
   }
 
   // Multiple-paragraphs-only case: wrap all as a single array <adf> tag to
@@ -846,7 +919,7 @@ function cellContentToMarkdown(cellContent: AdfNode[]): string {
   // Complex case: mix of paragraphs, mediaSingle, and/or block nodes.
   const parts = cellContent.map((node) => {
     if (node.type === "paragraph") {
-      return inlineNodesToMarkdown(node.content);
+      return inlineNodesToMarkdown(node.content, true);
     }
     if (node.type === "mediaSingle") {
       // Render the image inline so it survives the cell's single-line constraint.
@@ -861,7 +934,20 @@ function cellContentToMarkdown(cellContent: AdfNode[]): string {
     return `<adf>${adfJson(node)}</adf>`;
   });
 
-  return parts.filter(Boolean).join(" ") || " ";
+  // A paragraph opening with an inline <adf> tag carries its own leading
+  // space, so it needs no separator; adding one would read back as extra text.
+  return (
+    parts
+      .map((part, i) => ({ part, para: cellContent[i]!.type === "paragraph" }))
+      .filter(({ part }) => part)
+      .reduce(
+        (acc, { part, para }) =>
+          acc === "" || (para && part.startsWith("<adf>"))
+            ? acc + part
+            : `${acc} ${part}`,
+        "",
+      ) || " "
+  );
 }
 
 /**

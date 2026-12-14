@@ -180,7 +180,7 @@ test("bold italic combined", (t) => {
       },
     ],
   });
-  t.is(result, "***text***");
+  t.is(result, "**_text_**");
 });
 
 test("bold link", (t) => {
@@ -195,8 +195,8 @@ test("bold link", (t) => {
             type: "text",
             text: "text",
             marks: [
-              { type: "strong" },
               { type: "link", attrs: { href: "https://example.com" } },
+              { type: "strong" },
             ],
           },
         ],
@@ -218,8 +218,8 @@ test("italic link", (t) => {
             type: "text",
             text: "text",
             marks: [
-              { type: "em" },
               { type: "link", attrs: { href: "https://example.com" } },
+              { type: "em" },
             ],
           },
         ],
@@ -765,11 +765,7 @@ test("plain asterisk is escaped so it does not become italic", (t) => {
     content: [
       {
         type: "paragraph",
-        content: [
-          { type: "text", text: "*" },
-          { type: "text", text: "not bold" },
-          { type: "text", text: "*" },
-        ],
+        content: [{ type: "text", text: "*not bold*" }],
       },
     ],
   });
@@ -803,11 +799,7 @@ test("plain underscore is escaped so it does not become italic", (t) => {
     content: [
       {
         type: "paragraph",
-        content: [
-          { type: "text", text: "_" },
-          { type: "text", text: "not italic" },
-          { type: "text", text: "_" },
-        ],
+        content: [{ type: "text", text: "_not italic_" }],
       },
     ],
   });
@@ -841,11 +833,7 @@ test("plain backtick is escaped so it does not become code", (t) => {
     content: [
       {
         type: "paragraph",
-        content: [
-          { type: "text", text: "`" },
-          { type: "text", text: "not code" },
-          { type: "text", text: "`" },
-        ],
+        content: [{ type: "text", text: "`not code`" }],
       },
     ],
   });
@@ -916,21 +904,17 @@ test("plain open bracket is escaped so it does not start a link", (t) => {
 
 // Two scenarios for marked text containing Markdown-special characters:
 //
-// Scenario A — separate text nodes (structure produced by markdownToAdf):
-//   markdownToAdf splits escaped chars into individual text nodes, so bold
-//   asterisks arrive as three separate strong nodes: "*", "bold", "*".
-//   Each node is emitted independently; the asterisk content is escaped
-//   inside the ** delimiters → **\*****bold*****\*** which round-trips back
-//   to the original three-node structure.
+// Scenario A — separate text nodes with the same marks: markdownToAdf merges
+//   adjacent text with equal marks, so each later node is written as inline
+//   <adf> to keep the nodes separate.
 //
 // Scenario B — single text node (structure loaded directly from Confluence):
 //   Confluence may store bold-asterisk content as a single node with text
 //   "*bold*". The asterisks must be escaped inside the ** delimiters so they
-//   are not interpreted as italic markers → **\*bold\***. This also
-//   round-trips losslessly (markdownToAdf splits it into three strong nodes,
-//   which is an equivalent ADF representation of the same content).
+//   are not interpreted as italic markers → **\*bold\***, which reads back as
+//   the same single node.
 
-test("marked text — separate asterisk nodes (from markdownToAdf)", (t) => {
+test("marked text — separate asterisk nodes stay separate", (t) => {
   const result = adfToMarkdown({
     version: 1,
     type: "doc",
@@ -945,7 +929,10 @@ test("marked text — separate asterisk nodes (from markdownToAdf)", (t) => {
       },
     ],
   });
-  t.is(result, "**\\*****bold****\\***");
+  t.is(
+    result,
+    '**\\***<adf>{"type":"text","text":"bold","marks":[{"type":"strong"}]}</adf><adf>{"type":"text","text":"*","marks":[{"type":"strong"}]}</adf>',
+  );
 });
 
 test("marked text — asterisks inline in single node (from Confluence)", (t) => {
@@ -1023,7 +1010,10 @@ test("table cell with inline marks renders correctly", (t) => {
       },
     ],
   });
-  t.is(result, "| H |\n| --- |\n| **See **[image](https://example.com) |");
+  t.is(
+    result,
+    '| H |\n| --- |\n| <adf>{"type":"text","text":"See ","marks":[{"type":"strong"}]}</adf>[image](https://example.com) |',
+  );
 });
 
 // --- Complex cells: block content fallback ---
