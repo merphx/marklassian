@@ -37,7 +37,7 @@ Regenerate any stored `adfToMarkdown` or `markdownToAdf` output and snapshots. U
 ### Bug Fixes
 
 - A list that starts at `0.` keeps `order: 0` instead of losing it.
-- A code block whose content holds a backtick line with up to 3 leading spaces, or with trailing spaces or tabs, no longer closes early and spills into the following blocks.
+- A code block whose content holds a backtick line with up to 3 leading spaces, or with trailing spaces or tabs, no longer closes early and spills into the following blocks. 1.5.1 has this bug.
 
 ### New Features
 
