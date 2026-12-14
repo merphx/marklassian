@@ -15,7 +15,7 @@
     - empty paragraphs, and aligned or indented blocks
     - a heading with no `level` (invalid ADF)
     - inline text with leading, trailing or repeated whitespace, marks in a non-standard order, hard breaks at a line edge or doubled, and adjacent lists of the same type
-- `adfToMarkdown` also parses its own output once more, plus once per pass that still finds a block that doesn't round-trip, and falls back to `<adf>` for any such block. 500 blocks take about 7 ms in the test suite. It never throws. If a block can't be serialised as JSON at all (it contains a BigInt or a circular value, for example), the whole top-level block is dropped from the output.
+- `adfToMarkdown` also parses its own output once more and writes any top-level block that doesn't round-trip as `<adf>`. If the block counts differ, it rewrites everything from the first mismatch onwards. 500 blocks take about 4 ms in the test suite. It never throws. If a block can't be serialised as JSON at all (it contains a BigInt or a circular value, for example), the whole top-level block is dropped from the output.
 - Standard panels and GFM alerts now map to each other in both directions (see the table below). `markdownToAdf` turns a top-level alert with a body into a `panel`, where it used to give a `blockquote`. A panel with a custom type, extra attributes, or content that needs `<adf>` stays `<adf>`. Alerts only convert at document level, not inside lists, quotes or tables.
 
     | Panel type | Alert |
@@ -37,6 +37,7 @@ Regenerate any stored `adfToMarkdown` or `markdownToAdf` output and snapshots. U
 ### Bug Fixes
 
 - A list that starts at `0.` keeps `order: 0` instead of losing it.
+- A code block whose content holds a backtick line with up to 3 leading spaces, or with trailing spaces or tabs, no longer closes early and spills into the following blocks.
 
 ### New Features
 
