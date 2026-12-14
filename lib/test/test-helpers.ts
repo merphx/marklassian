@@ -2,7 +2,7 @@
  * Shared test utility functions for marklassian tests.
  */
 import type { ExecutionContext } from "ava";
-import { normaliseForComparison } from "../compare";
+import { normaliseForComparison, rendersSame } from "../compare";
 type AdfInput = Parameters<typeof normaliseForComparison>[0];
 
 /**
@@ -35,8 +35,9 @@ export function normalizeAdfForTesting(adf: any): any {
 /**
  * Asserts that two ADF values are equal under `rendersSame`'s comparison rule. Compares
  * the normalised values with `t.deepEqual` so a failure prints a structural diff.
- * `rendersSame` sorts object keys before comparing; ava's `deepEqual` ignores key order
- * on plain objects, so the two agree. Array order is significant in both.
+ * `deepEqual` gives the diff but is not equivalent to `rendersSame`, which compares
+ * `JSON.stringify` of key-sorted values (so it drops `undefined` keys and turns `NaN` and
+ * holes into `null`). Both are asserted so the public predicate stays under test.
  */
 export function assertRendersSame(
   t: ExecutionContext,
@@ -44,11 +45,13 @@ export function assertRendersSame(
   expected: AdfInput,
   markdown?: string,
 ): void {
+  const message = markdown === undefined ? undefined : `Markdown:\n${markdown}`;
   t.deepEqual(
     normaliseForComparison(actual),
     normaliseForComparison(expected),
-    markdown === undefined ? undefined : `Markdown:\n${markdown}`,
+    message,
   );
+  t.true(rendersSame(actual, expected), message);
 }
 
 /** Asserts that `actual` contains `expected`, showing both values on failure. */

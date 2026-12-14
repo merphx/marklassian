@@ -225,7 +225,7 @@ test("alert inside a list item stays a blockquote", (t) => {
   const doc = markdownToAdf("- item\n\n  > [!NOTE]\n  > x");
   const item = doc.content[0]!.content![0]!;
   t.true(item.content!.some((n) => n.type === "blockquote"));
-  t.false(JSON.stringify(doc).includes('"panel"'));
+  assertExcludes(t, JSON.stringify(doc), '"panel"');
 });
 
 test("<adf> blockquote with marker text stays a blockquote", (t) => {
