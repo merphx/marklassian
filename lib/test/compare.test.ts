@@ -1,7 +1,23 @@
-import anyTest, { type TestFn } from "ava";
+import anyTest, { type ExecutionContext, type TestFn } from "ava";
 import { normaliseForComparison, rendersSame } from "../index";
 
 const test = anyTest as unknown as TestFn<void>;
+
+/** Asserts `rendersSame` is true, and that the normalised forms deep-equal so a failure shows the diff. */
+function expectSame(t: ExecutionContext, a: any, b: any): void {
+  t.deepEqual(normaliseForComparison(a), normaliseForComparison(b));
+  t.true(rendersSame(a, b));
+}
+
+/** Asserts `rendersSame` is false, showing both normalised values if it is true. */
+function expectDiffer(t: ExecutionContext, a: any, b: any): void {
+  const na = normaliseForComparison(a);
+  const nb = normaliseForComparison(b);
+  t.false(
+    rendersSame(a, b),
+    `expected these to differ, but both normalise to:\n${JSON.stringify(na)}\nand:\n${JSON.stringify(nb)}`,
+  );
+}
 
 const doc = (...content: any[]) => ({
   version: 1 as const,
@@ -10,40 +26,37 @@ const doc = (...content: any[]) => ({
 });
 
 test("localId is ignored except on taskList and taskItem", (t) => {
-  t.true(
-    rendersSame(
-      doc({ type: "paragraph", attrs: { localId: "a" }, content: [] }),
-      doc({ type: "paragraph", content: [] }),
-    ),
+  expectSame(
+    t,
+    doc({ type: "paragraph", attrs: { localId: "a" }, content: [] }),
+    doc({ type: "paragraph", content: [] }),
   );
-  t.false(
-    rendersSame(
-      doc({
-        type: "taskItem",
-        attrs: { localId: "a", state: "TODO" },
-        content: [],
-      }),
-      doc({
-        type: "taskItem",
-        attrs: { localId: "b", state: "TODO" },
-        content: [],
-      }),
-    ),
+  expectDiffer(
+    t,
+    doc({
+      type: "taskItem",
+      attrs: { localId: "a", state: "TODO" },
+      content: [],
+    }),
+    doc({
+      type: "taskItem",
+      attrs: { localId: "b", state: "TODO" },
+      content: [],
+    }),
   );
-  t.false(
-    rendersSame(
-      doc({ type: "taskList", attrs: { localId: "a" }, content: [] }),
-      doc({ type: "taskList", attrs: { localId: "b" }, content: [] }),
-    ),
+  expectDiffer(
+    t,
+    doc({ type: "taskList", attrs: { localId: "a" }, content: [] }),
+    doc({ type: "taskList", attrs: { localId: "b" }, content: [] }),
   );
 });
 
 test("order 1 equals no order; other orders differ", (t) => {
   const list = (attrs?: object) =>
     doc({ type: "orderedList", ...(attrs ? { attrs } : {}), content: [] });
-  t.true(rendersSame(list({ order: 1 }), list()));
-  t.false(rendersSame(list({ order: 0 }), list()));
-  t.false(rendersSame(list({ order: 3 }), list()));
+  expectSame(t, list({ order: 1 }), list());
+  expectDiffer(t, list({ order: 0 }), list());
+  expectDiffer(t, list({ order: 3 }), list());
 });
 
 test("language text equals no language; other languages differ", (t) => {
@@ -53,22 +66,21 @@ test("language text equals no language; other languages differ", (t) => {
       ...(attrs ? { attrs } : {}),
       content: [{ type: "text", text: "x" }],
     });
-  t.true(rendersSame(code({ language: "text" }), code()));
-  t.false(rendersSame(code({ language: "js" }), code()));
+  expectSame(t, code({ language: "text" }), code());
+  expectDiffer(t, code({ language: "js" }), code());
 });
 
 test("different text differs", (t) => {
   const p = (text: string) =>
     doc({ type: "paragraph", content: [{ type: "text", text }] });
-  t.false(rendersSame(p("a"), p("b")));
+  expectDiffer(t, p("a"), p("b"));
 });
 
 test("accepts node arrays", (t) => {
-  t.true(
-    rendersSame(
-      [{ type: "paragraph", attrs: { localId: "a" } }],
-      [{ type: "paragraph" }],
-    ),
+  expectSame(
+    t,
+    [{ type: "paragraph", attrs: { localId: "a" } }],
+    [{ type: "paragraph" }],
   );
 });
 
@@ -91,11 +103,10 @@ test("malformed nodes do not throw", (t) => {
 });
 
 test("an attrs object emptied by removal is dropped", (t) => {
-  t.true(
-    rendersSame(
-      doc({ type: "paragraph", attrs: { localId: "x" } }),
-      doc({ type: "paragraph" }),
-    ),
+  expectSame(
+    t,
+    doc({ type: "paragraph", attrs: { localId: "x" } }),
+    doc({ type: "paragraph" }),
   );
   t.deepEqual(
     normaliseForComparison([{ type: "paragraph", attrs: { localId: "x" } }]),

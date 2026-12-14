@@ -1,6 +1,9 @@
 /**
  * Shared test utility functions for marklassian tests.
  */
+import type { ExecutionContext } from "ava";
+import { normaliseForComparison } from "../compare";
+type AdfInput = Parameters<typeof normaliseForComparison>[0];
 
 /**
  * Replaces randomly-generated UUIDs on taskList and taskItem nodes with
@@ -27,4 +30,71 @@ export function normalizeAdfForTesting(adf: any): any {
 
   if (normalized.content) normalized.content.forEach(traverse);
   return normalized;
+}
+
+/**
+ * Asserts that two ADF values are equal under `rendersSame`'s comparison rule. Compares
+ * the normalised values with `t.deepEqual` so a failure prints a structural diff.
+ * `rendersSame` sorts object keys before comparing; ava's `deepEqual` ignores key order
+ * on plain objects, so the two agree. Array order is significant in both.
+ */
+export function assertRendersSame(
+  t: ExecutionContext,
+  actual: AdfInput,
+  expected: AdfInput,
+  markdown?: string,
+): void {
+  t.deepEqual(
+    normaliseForComparison(actual),
+    normaliseForComparison(expected),
+    markdown === undefined ? undefined : `Markdown:\n${markdown}`,
+  );
+}
+
+/** Asserts that `actual` contains `expected`, showing both values on failure. */
+export function assertIncludes(
+  t: ExecutionContext,
+  actual: string | undefined,
+  expected: string,
+): void {
+  t.true(
+    actual?.includes(expected) === true,
+    `expected to include:\n${JSON.stringify(expected)}\nactual:\n${JSON.stringify(actual)}`,
+  );
+}
+
+/** Asserts that `actual` does not contain `unexpected`, showing both values on failure. */
+export function assertExcludes(
+  t: ExecutionContext,
+  actual: string,
+  unexpected: string,
+): void {
+  t.false(
+    actual.includes(unexpected),
+    `expected not to include:\n${JSON.stringify(unexpected)}\nactual:\n${JSON.stringify(actual)}`,
+  );
+}
+
+/** Asserts that `actual` starts with `prefix`, showing both values on failure. */
+export function assertStartsWith(
+  t: ExecutionContext,
+  actual: string,
+  prefix: string,
+): void {
+  t.true(
+    actual.startsWith(prefix),
+    `expected to start with:\n${JSON.stringify(prefix)}\nactual:\n${JSON.stringify(actual)}`,
+  );
+}
+
+/** Asserts that `actual` does not start with `prefix`, showing both values on failure. */
+export function assertNotStartsWith(
+  t: ExecutionContext,
+  actual: string,
+  prefix: string,
+): void {
+  t.false(
+    actual.startsWith(prefix),
+    `expected not to start with:\n${JSON.stringify(prefix)}\nactual:\n${JSON.stringify(actual)}`,
+  );
 }

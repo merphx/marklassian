@@ -1,6 +1,6 @@
 import anyTest, { type TestFn } from "ava";
-import { adfToMarkdown, markdownToAdf, rendersSame } from "../index";
-import { normalizeAdfForTesting } from "./test-helpers.js";
+import { adfToMarkdown, markdownToAdf } from "../index";
+import { assertRendersSame, normalizeAdfForTesting } from "./test-helpers.js";
 
 // Round-trip fixture imports (used in Section 2)
 import basicsAdf from "./fixtures/basics.json" with { type: "json" };
@@ -73,7 +73,7 @@ test("heading missing attrs is preserved as block <adf>", (t) => {
   };
   const result = adfToMarkdown(doc);
   t.true(result.startsWith("<adf>\n"), result);
-  t.true(rendersSame(markdownToAdf(result), doc as any), result);
+  assertRendersSame(t, markdownToAdf(result), doc as any, result);
 });
 
 test("paragraph", (t) => {
@@ -458,7 +458,7 @@ test("task list unchecked", (t) => {
   } as any;
   const result = adfToMarkdown(doc);
   t.true(result.includes("<adf>"));
-  t.true(rendersSame(markdownToAdf(result), doc));
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 test("task list checked", (t) => {
@@ -481,7 +481,7 @@ test("task list checked", (t) => {
   } as any;
   const result = adfToMarkdown(doc);
   t.true(result.includes("<adf>"));
-  t.true(rendersSame(markdownToAdf(result), doc));
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 test("code block", (t) => {
@@ -607,7 +607,7 @@ test("mediaSingle", (t) => {
   } as any;
   const result = adfToMarkdown(doc);
   t.true(result.includes("<adf>"));
-  t.true(rendersSame(markdownToAdf(result), doc));
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 test("rule", (t) => {
@@ -761,7 +761,7 @@ test("mediaSingle with no media child is block adf", (t) => {
   } as any;
   const result = adfToMarkdown(doc);
   t.true(result.includes("<adf>"));
-  t.true(rendersSame(markdownToAdf(result), doc));
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 // ---------------------------------------------------------------------------
@@ -1077,7 +1077,7 @@ test("table cell with bullet list makes the whole table block adf", (t) => {
   } as any;
   const result = adfToMarkdown(doc);
   t.true(result.includes("<adf>"));
-  t.true(rendersSame(markdownToAdf(result), doc));
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 test("table cell with two paragraphs makes the whole table block adf", (t) => {
@@ -1111,7 +1111,7 @@ test("table cell with two paragraphs makes the whole table block adf", (t) => {
   } as any;
   const result = adfToMarkdown(doc);
   t.true(result.includes("<adf>"));
-  t.true(rendersSame(markdownToAdf(result), doc));
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 test("table cell with paragraph, block node, and paragraph makes the whole table block adf", (t) => {
@@ -1169,7 +1169,7 @@ test("table cell with paragraph, block node, and paragraph makes the whole table
   } as any;
   const result = adfToMarkdown(doc);
   t.true(result.includes("<adf>"));
-  t.true(rendersSame(markdownToAdf(result), doc));
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 // --- Naive block rendering: always uses <adf>, even for representable content ---
@@ -1208,7 +1208,7 @@ test("table cell with heading node makes the whole table block adf", (t) => {
   } as any;
   const result = adfToMarkdown(doc);
   t.true(result.includes("<adf>"));
-  t.true(rendersSame(markdownToAdf(result), doc));
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 test("table cell with single-item bullet list makes the whole table block adf", (t) => {
@@ -1251,7 +1251,7 @@ test("table cell with single-item bullet list makes the whole table block adf", 
   } as any;
   const result = adfToMarkdown(doc);
   t.true(result.includes("<adf>"));
-  t.true(rendersSame(markdownToAdf(result), doc));
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 // ---------------------------------------------------------------------------

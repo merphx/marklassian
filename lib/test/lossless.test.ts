@@ -1,5 +1,12 @@
 import anyTest, { type TestFn } from "ava";
-import { adfToMarkdown, markdownToAdf, rendersSame } from "../index";
+import { adfToMarkdown, markdownToAdf } from "../index";
+import {
+  assertExcludes,
+  assertIncludes,
+  assertNotStartsWith,
+  assertRendersSame,
+  assertStartsWith,
+} from "./test-helpers.js";
 import losslessBlocks from "./fixtures/lossless-blocks.json" with {
   type: "json",
 };
@@ -22,7 +29,7 @@ for (const [name, doc] of Object.entries(fixtures)) {
   test(`${name} round-trips`, (t) => {
     const markdown = adfToMarkdown(doc as any);
     const back = markdownToAdf(markdown);
-    t.true(rendersSame(back, doc as any), markdown);
+    assertRendersSame(t, back, doc as any, markdown);
   });
 }
 
@@ -94,12 +101,12 @@ test("lossless-inline has one expectation per block", (t) => {
 
 inlineExpectations.forEach(([name, expected], i) => {
   test(`inline: ${name}`, (t) => {
-    t.true(inlineBlocks[i]?.includes(expected), inlineBlocks[i]);
+    assertIncludes(t, inlineBlocks[i], expected);
   });
 });
 
 test("plain marks come out without <adf>", (t) => {
-  t.false(inlineBlocks[inlineExpectations.length - 2]!.includes(ADF));
+  assertExcludes(t, inlineBlocks[inlineExpectations.length - 2]!, ADF);
 });
 
 const BLOCK_ADF = "<adf>\n";
@@ -148,10 +155,8 @@ test("lossless-blocks has one expectation per block", (t) => {
 blockExpectations.forEach(([name, expected], i) => {
   test(`block: ${name}`, (t) => {
     const out = blockBlocks[i]!;
-    t.true(
-      expected === BLOCK_ADF ? out.startsWith(expected) : out === expected,
-      out,
-    );
+    if (expected === BLOCK_ADF) assertStartsWith(t, out, expected);
+    else t.is(out, expected);
   });
 });
 
@@ -164,8 +169,8 @@ test("code block ending in a newline round-trips as Markdown", (t) => {
     ],
   } as any;
   const markdown = adfToMarkdown(doc);
-  t.false(markdown.includes(ADF));
-  t.true(rendersSame(markdownToAdf(markdown), doc), markdown);
+  assertExcludes(t, markdown, ADF);
+  assertRendersSame(t, markdownToAdf(markdown), doc, markdown);
 });
 
 const panelMarkdown = adfToMarkdown(panels as any).split("\n\n");
@@ -173,22 +178,24 @@ const panelMarkdown = adfToMarkdown(panels as any).split("\n\n");
 test("standard panels start with their alert marker", (t) => {
   const markers = ["NOTE", "IMPORTANT", "TIP", "WARNING", "CAUTION"];
   markers.forEach((m, i) => {
-    t.true(panelMarkdown[i]!.startsWith(`> [!${m}]`), panelMarkdown[i]);
+    assertStartsWith(t, panelMarkdown[i]!, `> [!${m}]`);
   });
 });
 
 test("custom-coloured panel is written as <adf>", (t) => {
-  t.true(
+  assertStartsWith(
+    t,
     adfToMarkdown({
       ...panels,
       content: [panels.content[5]],
-    } as any).startsWith(ADF),
+    } as any),
+    ADF,
   );
 });
 
 test("panel holding a list stays an alert", (t) => {
   const md = adfToMarkdown({ ...panels, content: [panels.content[6]] } as any);
-  t.true(md.startsWith("> [!NOTE]"), md);
+  assertStartsWith(t, md, "> [!NOTE]");
 });
 
 const warningPanel = (t: any, md: string) => {
@@ -236,7 +243,7 @@ test("<adf> blockquote with marker text stays a blockquote", (t) => {
     ],
   } as any;
   const md = adfToMarkdown(doc);
-  t.true(rendersSame(markdownToAdf(md), doc), md);
+  assertRendersSame(t, markdownToAdf(md), doc, md);
   t.is(markdownToAdf(md).content[0]!.type, "blockquote");
 });
 
@@ -247,8 +254,8 @@ const doc = (...content: any[]) => ({ type: "doc", version: 1, content });
 /** Asserts that `input` round-trips and that its Markdown contains `<adf>`; returns the Markdown. */
 function assertNetCatches(t: any, input: any): string {
   const markdown = adfToMarkdown(input);
-  t.true(rendersSame(markdownToAdf(markdown), input), markdown);
-  t.true(markdown.includes(ADF), markdown);
+  assertRendersSame(t, markdownToAdf(markdown), input, markdown);
+  assertIncludes(t, markdown, ADF);
   return markdown;
 }
 
@@ -268,7 +275,7 @@ test("safety net: heading ending in ' #' keeps its hash", (t) => {
     t,
     doc({ type: "heading", attrs: { level: 2 }, content: [text("C #")] }),
   );
-  t.false(md.startsWith("## "), md);
+  assertNotStartsWith(t, md, "## ");
 });
 
 test("safety net: panel with panelType 'constructor' falls back to <adf>", (t) => {
@@ -286,14 +293,14 @@ test("safety net: only the failing block is swapped", (t) => {
   const md = adfToMarkdown(
     doc(para("keep me"), { ...para("odd"), attrs: { foo: 1 } }) as any,
   );
-  t.true(md.startsWith("keep me\n\n<adf>"), md);
+  assertStartsWith(t, md, "keep me\n\n<adf>");
 });
 
 test("safety net: array input is compared as document content", (t) => {
   const input = [para("a"), { type: "rule", attrs: { x: 1 } }];
   const md = adfToMarkdown(input as any);
-  t.true(md.includes(ADF), md);
-  t.true(rendersSame(markdownToAdf(md), doc(...input) as any), md);
+  assertIncludes(t, md, ADF);
+  assertRendersSame(t, markdownToAdf(md), doc(...input) as any, md);
 });
 
 test("safety net: invalid ADF never throws", (t) => {
@@ -325,7 +332,7 @@ test("safety net: 500 blocks convert in under 2 seconds", (t) => {
   const elapsed = performance.now() - start;
   t.log(`500 blocks: ${elapsed.toFixed(1)} ms`);
   t.true(elapsed < 2000, `${elapsed} ms`);
-  t.true(rendersSame(markdownToAdf(md), input as any));
+  assertRendersSame(t, markdownToAdf(md), input as any);
 });
 
 test("safety net: an unserialisable block doesn't swap the blocks after it", (t) => {
