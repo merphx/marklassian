@@ -965,3 +965,5 @@ export function adfToMarkdown(adf: AdfDocument | AdfNode[]): string {
   const nodes = Array.isArray(adf) ? adf : (adf.content ?? []);
   return blockNodesToMarkdown(nodes);
 }
+
+export { normaliseForComparison, rendersSame } from "./compare.js";
