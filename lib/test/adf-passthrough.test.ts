@@ -727,14 +727,71 @@ test("round-trips an unknown inline node with | inside a table cell", (t) => {
   };
   t.is(back.content[0].type, "table");
   t.is(back.content[0].content.length, 2);
-  t.true(JSON.stringify(back).includes('"a | b"'));
+  t.deepEqual(back.content[0].content[1], doc.content[0].content[1]);
 });
 
-test("round-trips an unknown block node that contains </adf>", (t) => {
+test("round-trips an unknown top-level block node that contains </adf> (regression guard)", (t) => {
   const doc = {
     version: 1,
     type: "doc",
     content: [{ type: "mysteryBlock", attrs: { text: "x </adf> y" } }],
   };
   t.deepEqual(markdownToAdf(adfToMarkdown(doc as never)), doc);
+});
+
+test("round-trips an unknown block node containing </adf> inside a blockquote (regression guard)", (t) => {
+  const doc = {
+    version: 1,
+    type: "doc",
+    content: [
+      {
+        type: "blockquote",
+        content: [{ type: "mysteryBlock", attrs: { text: "x </adf> y" } }],
+      },
+    ],
+  };
+  t.deepEqual(markdownToAdf(adfToMarkdown(doc as never)), doc);
+});
+
+test("round-trips an unknown block node containing </adf> inside a table cell", (t) => {
+  const para = (text: string) => ({
+    type: "paragraph",
+    content: [{ type: "text", text }],
+  });
+  const doc = {
+    version: 1,
+    type: "doc",
+    content: [
+      {
+        type: "table",
+        content: [
+          {
+            type: "tableRow",
+            content: [{ type: "tableHeader", content: [para("H")] }],
+          },
+          {
+            type: "tableRow",
+            content: [
+              {
+                type: "tableCell",
+                content: [
+                  { type: "mysteryBlock", attrs: { text: "x </adf> y" } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const back = markdownToAdf(adfToMarkdown(doc as never)) as never as {
+    content: {
+      content: { content: { content: { content: unknown[] }[] }[] }[];
+    }[];
+  };
+  // The cell currently wraps the node in a paragraph; only the node itself is asserted.
+  t.deepEqual(back.content[0].content[1].content[0].content[0].content[0], {
+    type: "mysteryBlock",
+    attrs: { text: "x </adf> y" },
+  });
 });
