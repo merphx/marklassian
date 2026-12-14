@@ -152,6 +152,20 @@ for (let index = 0; index < CASES; index++) {
         ? blockAdf(node)
         : adfToMarkdown([node] as never),
     );
+    // No context effects: the document is exactly its blocks written alone.
+    const keptParts = content.map((_, j) => j).filter((j) => parts[j] !== "");
+    const expected = keptParts.map((j) => parts[j]).join("\n\n");
+    if (markdown !== expected) {
+      let prefix = "";
+      const differing =
+        keptParts.find((j, k) => {
+          prefix += (k > 0 ? "\n\n" : "") + parts[j];
+          return !markdown.startsWith(prefix);
+        }) ?? keptParts.at(-1);
+      t.fail(
+        `block ${differing} differs from its standalone output\nactual:\n${markdown}\nexpected:\n${expected}`,
+      );
+    }
     for (let i = 0; i < content.length; i++) {
       const swappedParts = parts.map((p, j) =>
         j === i ? blockAdf(content[j]!) : p,
