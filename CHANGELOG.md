@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.0.0
+
+`adfToMarkdown` is now lossless by default: Markdown that goes back through `markdownToAdf` gives the same document. There's no opt-out. Upgrading changes the output for many documents, so this is a major release.
+
+### Breaking changes
+
+- `adfToMarkdown` writes anything that wouldn't round-trip as an `<adf>` tag. That covers:
+    - every task list, and unsupported marks (underline, colour, sub- and superscript, inline comments)
+    - media
+    - tables with attributes other than `localId`, rich or empty cells, no header row, or uneven rows
+    - lists with rich items or extra attributes
+    - code blocks with `language: ""` or several text nodes
+    - empty paragraphs, and aligned or indented blocks
+    - a heading with no `level` (invalid ADF)
+- `adfToMarkdown` also parses its own output and falls back to `<adf>` for any block that still doesn't round-trip, so it takes longer. It never throws. A node that can't be serialised as JSON at all (a BigInt or circular value, for example) is dropped from the output
+- Standard panels and GFM alerts now map to each other: info ↔ `NOTE`, note ↔ `IMPORTANT`, success ↔ `TIP`, warning ↔ `WARNING`, error ↔ `CAUTION`. Custom panels stay `<adf>`. Alerts only convert at document level, not inside lists, quotes or tables
+- `markdownToAdf`: an `orderedList` starting at 1 has no `attrs`, and a fence with no info string has no `language`. A ` ```text ` fence keeps `language: "text"`
+- `markdownToAdf`: adjacent text nodes with the same marks are merged, so escaped characters no longer split text. Non-breaking spaces are preserved
+- `markdownToAdf`: `**[x](u)**` keeps the link (marks `[strong, link]`), ``**`x`**`` gives `[code]` (it was `[strong]`), and a hard break inside emphasis or a link becomes `hardBreak`
+- `adfToMarkdown` writes `***x***` as `**_x_**`, and escapes more characters (`<`, `|`, `&` entities, autolink forms and line-start block openers)
+- `<adf>` JSON escapes `<` and `|` as `\u003c` and `\u007c`
+
+### Bug Fixes
+
+- A list that starts at `0.` keeps `order: 0` instead of losing it
+
+### New Features
+
+- Exported `rendersSame(a, b)`, which says whether two ADF documents are equal under the library's rules (`localId` ignored, and explicit default `order: 1` or `language: "text"` equal to leaving them out). `normaliseForComparison` is exported too
+
 ## 1.5.1
 
 ### Bug Fixes

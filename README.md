@@ -88,6 +88,12 @@ If the tag content is not valid JSON, or any parsed value is not an object with 
 
 Converts a Markdown string to an ADF document object (JSON serialisable).
 
+### `adfToMarkdown(adf: AdfDocument | AdfNode[]): string`
+
+Converts ADF to Markdown, losslessly by default: anything Markdown can't carry is written as an `<adf>` tag, so converting back gives the same document. Standard panels become GFM alerts (`> [!NOTE]`, `> [!TIP]` and so on). It never throws.
+
+Use `rendersSame(a, b)` to compare two ADF documents the way the library does (`localId` ignored, default `order` and `language` values equal to leaving them out).
+
 ### Types
 
 ```typescript
