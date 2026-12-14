@@ -65,13 +65,15 @@ test("heading level 3", (t) => {
   t.is(result, "### Hello");
 });
 
-test("heading missing attrs defaults to level 1", (t) => {
-  const result = adfToMarkdown({
+test("heading missing attrs is preserved as block <adf>", (t) => {
+  const doc = {
     version: 1,
     type: "doc",
     content: [{ type: "heading", content: [{ type: "text", text: "Hello" }] }],
-  });
-  t.is(result, "# Hello");
+  };
+  const result = adfToMarkdown(doc);
+  t.true(result.startsWith("<adf>\n"), result);
+  t.true(rendersSame(markdownToAdf(result), doc as any), result);
 });
 
 test("paragraph", (t) => {

@@ -1,6 +1,7 @@
 import { Marked } from "marked";
 import type { Token, Tokens } from "marked";
 import { ALLOWED_CONTENT } from "./adf-content.js";
+import { rendersSame } from "./compare.js";
 
 type AdfNode = {
   type: string;
@@ -1135,8 +1136,87 @@ function blockNodeToMarkdown(
  * round-trip losslessly. Missing or malformed fields fall back to safe defaults.
  */
 export function adfToMarkdown(adf: AdfDocument | AdfNode[]): string {
-  const nodes = Array.isArray(adf) ? adf : (adf.content ?? []);
-  return blockNodesToMarkdown(nodes, 0, true);
+  let nodes: AdfNode[];
+  try {
+    const content = Array.isArray(adf) ? adf : adf?.content;
+    nodes = Array.isArray(content) ? content : [];
+  } catch {
+    return "";
+  }
+  const swapped = new Set<number>();
+  const blocks = nodes.map((node, i) =>
+    serialiseTopLevelBlock(nodes, i, swapped),
+  );
+  // Each pass swaps at least one more block or stops, so this terminates.
+  for (;;) {
+    const differing = differingBlocks(nodes, blocks).filter(
+      (i) => !swapped.has(i),
+    );
+    if (differing.length === 0) break;
+    for (const i of differing) {
+      swapped.add(i);
+      blocks[i] = safeBlockAdf(nodes[i]!);
+    }
+  }
+  return blocks.filter((s) => s !== "").join("\n\n");
+}
+
+/** Writes a block as `<adf>`, or as an empty string if it can't be serialised. */
+function safeBlockAdf(node: AdfNode): string {
+  try {
+    return blockAdf(node);
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Serialises top-level block `i`, as `blockNodesToMarkdown` would. A block
+ * whose serialiser throws is written as `<adf>` and marked as swapped.
+ */
+function serialiseTopLevelBlock(
+  nodes: AdfNode[],
+  i: number,
+  swapped: Set<number>,
+): string {
+  try {
+    const node = nodes[i]!;
+    const prev = nodes[i - 1];
+    // Back-to-back lists of one type would read back as a single list.
+    if (prev && LIST_TYPES.has(node.type) && prev.type === node.type)
+      return blockAdf(node);
+    return blockNodeToMarkdown(node, 0, true);
+  } catch {
+    swapped.add(i);
+    return safeBlockAdf(nodes[i]!);
+  }
+}
+
+/**
+ * Parses the joined Markdown and returns the indices of top-level blocks that
+ * don't render the same as the source. If the block count differs, every
+ * block from the first mismatch onwards differs; if the parse throws, all do.
+ */
+function differingBlocks(nodes: AdfNode[], blocks: string[]): number[] {
+  const all = nodes.map((_, i) => i);
+  let parsed: AdfNode[];
+  try {
+    parsed = markdownToAdf(blocks.filter((s) => s !== "").join("\n\n")).content;
+  } catch {
+    return all;
+  }
+  const differs = (i: number): boolean => {
+    try {
+      return !rendersSame([parsed[i]!], [nodes[i]!]);
+    } catch {
+      return true;
+    }
+  };
+  if (parsed.length !== nodes.length) {
+    const first = all.find(differs) ?? Math.min(parsed.length, nodes.length);
+    return all.slice(first);
+  }
+  return all.filter(differs);
 }
 
 export { normaliseForComparison, rendersSame } from "./compare.js";

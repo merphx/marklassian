@@ -239,3 +239,91 @@ test("<adf> blockquote with marker text stays a blockquote", (t) => {
   t.true(rendersSame(markdownToAdf(md), doc), md);
   t.is(markdownToAdf(md).content[0]!.type, "blockquote");
 });
+
+const text = (t: string) => ({ type: "text", text: t });
+const para = (t: string) => ({ type: "paragraph", content: [text(t)] });
+const doc = (...content: any[]) => ({ type: "doc", version: 1, content });
+
+/** Asserts that `input` round-trips and that block `i` was written as `<adf>`. */
+function assertNetCatches(t: any, input: any): string {
+  const markdown = adfToMarkdown(input);
+  t.true(rendersSame(markdownToAdf(markdown), input), markdown);
+  t.true(markdown.includes(ADF), markdown);
+  return markdown;
+}
+
+test("safety net: paragraph with an unknown attribute falls back to <adf>", (t) => {
+  assertNetCatches(
+    t,
+    doc(para("before"), { ...para("odd"), attrs: { foo: 1 } }, para("after")),
+  );
+});
+
+test("safety net: rule with an unknown attribute falls back to <adf>", (t) => {
+  assertNetCatches(t, doc(para("a"), { type: "rule", attrs: { x: 1 } }));
+});
+
+test("safety net: heading ending in ' #' keeps its hash", (t) => {
+  const md = assertNetCatches(
+    t,
+    doc({ type: "heading", attrs: { level: 2 }, content: [text("C #")] }),
+  );
+  t.false(md.startsWith("## "), md);
+});
+
+test("safety net: panel with panelType 'constructor' falls back to <adf>", (t) => {
+  assertNetCatches(
+    t,
+    doc({
+      type: "panel",
+      attrs: { panelType: "constructor" },
+      content: [para("x")],
+    }),
+  );
+});
+
+test("safety net: only the failing block is swapped", (t) => {
+  const md = adfToMarkdown(
+    doc(para("keep me"), { ...para("odd"), attrs: { foo: 1 } }) as any,
+  );
+  t.true(md.startsWith("keep me\n\n<adf>"), md);
+});
+
+test("safety net: array input is compared as document content", (t) => {
+  const input = [para("a"), { type: "rule", attrs: { x: 1 } }];
+  const md = adfToMarkdown(input as any);
+  t.true(md.includes(ADF), md);
+  t.true(rendersSame(markdownToAdf(md), doc(...input) as any), md);
+});
+
+test("safety net: invalid ADF never throws", (t) => {
+  const inputs: any[] = [
+    doc({ content: [text("no type")] }),
+    doc({ type: "paragraph", content: "x" }),
+    doc(null, { type: "paragraph", content: [null] }),
+    doc({ type: "bulletList", content: [{ type: "listItem", content: "x" }] }),
+    doc({ type: "heading", attrs: null, content: [{ type: "text" }] }),
+    { type: "doc", content: "x" },
+    [undefined],
+    {} as any,
+  ];
+  for (const input of inputs) {
+    t.notThrows(() => t.is(typeof adfToMarkdown(input), "string"));
+  }
+});
+
+test("safety net: 500 blocks convert in under 2 seconds", (t) => {
+  const blocks = Array.from({ length: 500 }, (_, i) =>
+    i % 10 === 0
+      ? { ...para(`odd ${i}`), attrs: { foo: i } }
+      : para(`Paragraph ${i} with **some** text`),
+  );
+  const input = doc(...blocks);
+  adfToMarkdown(input as any);
+  const start = performance.now();
+  const md = adfToMarkdown(input as any);
+  const elapsed = performance.now() - start;
+  t.log(`500 blocks: ${elapsed.toFixed(1)} ms`);
+  t.true(elapsed < 2000, `${elapsed} ms`);
+  t.true(rendersSame(markdownToAdf(md), input as any));
+});
