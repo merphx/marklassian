@@ -1162,7 +1162,8 @@ function blockNodeToMarkdown(
  *    as `\u003c`, so no HTML block that runs across blank lines can open.
  * 4. Fenced code: the fence is longer than any line that could close it
  *    (`codeBlock` case), and `isPlainCodeBlock` rejects unsafe languages.
- * 5. Block `<adf>`: its JSON is one line, so it ends at the next blank line.
+ * 5. Block `<adf>`: its JSON is one line, so it ends at the next blank line,
+ *    and a list or quote before it can't absorb it.
  * `test/self-contained.test.ts` checks this on random documents.
  */
 export function adfToMarkdown(adf: AdfDocument | AdfNode[]): string {
