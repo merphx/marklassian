@@ -49,9 +49,6 @@
                             },
                             {
                               "type": "orderedList",
-                              "attrs": {
-                                "order": 1
-                              },
                               "content": [
                                 {
                                   "type": "listItem",
@@ -106,9 +103,6 @@
     },
     {
       "type": "orderedList",
-      "attrs": {
-        "order": 1
-      },
       "content": [
         {
           "type": "listItem",
@@ -124,9 +118,6 @@
             },
             {
               "type": "orderedList",
-              "attrs": {
-                "order": 1
-              },
               "content": [
                 {
                   "type": "listItem",
@@ -142,9 +133,6 @@
                     },
                     {
                       "type": "orderedList",
-                      "attrs": {
-                        "order": 1
-                      },
                       "content": [
                         {
                           "type": "listItem",

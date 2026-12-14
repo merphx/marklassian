@@ -493,7 +493,7 @@ test("code block", (t) => {
   t.is(result, "```typescript\ncode\n```");
 });
 
-test("code block language text omitted", (t) => {
+test("code block language text kept", (t) => {
   const result = adfToMarkdown({
     version: 1,
     type: "doc",
@@ -505,7 +505,7 @@ test("code block language text omitted", (t) => {
       },
     ],
   });
-  t.is(result, "```\ncode\n```");
+  t.is(result, "```text\ncode\n```");
 });
 
 test("code block with backtick-only line in content uses longer fence", (t) => {

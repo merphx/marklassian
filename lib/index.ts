@@ -181,7 +181,9 @@ function tokensToAdf(
           } else {
             return {
               type: token.ordered ? "orderedList" : "bulletList",
-              ...(token.ordered ? { attrs: { order: token.start || 1 } } : {}),
+              ...(token.ordered && token.start !== "" && token.start !== 1
+                ? { attrs: { order: token.start } }
+                : {}),
               content: token.items.map((item: RelaxedToken) =>
                 processListItem(item),
               ),
@@ -191,7 +193,7 @@ function tokensToAdf(
         case "code":
           return {
             type: "codeBlock",
-            attrs: { language: token.lang || "text" },
+            ...(token.lang ? { attrs: { language: token.lang } } : {}),
             content: [
               {
                 type: "text",
@@ -416,7 +418,9 @@ function processListItem(item: RelaxedToken): AdfNode {
         } else {
           itemContent.push({
             type: token.ordered ? "orderedList" : "bulletList",
-            ...(token.ordered ? { attrs: { order: token.start || 1 } } : {}),
+            ...(token.ordered && token.start !== "" && token.start !== 1
+              ? { attrs: { order: token.start } }
+              : {}),
             content: token.items.map((nestedItem: RelaxedToken) =>
               processListItem(nestedItem),
             ),
@@ -482,7 +486,9 @@ function processTaskItem(item: RelaxedToken): AdfNode {
         } else {
           itemContent.push({
             type: token.ordered ? "orderedList" : "bulletList",
-            ...(token.ordered ? { attrs: { order: token.start || 1 } } : {}),
+            ...(token.ordered && token.start !== "" && token.start !== 1
+              ? { attrs: { order: token.start } }
+              : {}),
             content: token.items.map((nestedItem: RelaxedToken) =>
               processListItem(nestedItem),
             ),
@@ -909,10 +915,7 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
       ).reduce((max: number, s: string) => Math.max(max, s.length), 0);
       const fenceLength = Math.max(3, longestBacktickLine + 1);
       const fence = "`".repeat(fenceLength);
-      const lang =
-        node.attrs?.language && node.attrs.language !== "text"
-          ? node.attrs.language
-          : "";
+      const lang = node.attrs?.language ?? "";
       return `${fence}${lang}\n${text}\n${fence}`;
     }
 
