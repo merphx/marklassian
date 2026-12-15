@@ -1143,6 +1143,26 @@ function blockNodeToMarkdown(
   }
 }
 
+/** Options for `adfToMarkdown`. */
+export type AdfToMarkdownOptions = {
+  /** Receives each safety-net warning. Defaults to `console.warn`. Pass `() => {}` to silence. */
+  onWarning?: (warning: SafetyNetWarning) => void;
+};
+
+/** A warning raised when the safety net, or a serialiser failure, rewrites a block as `<adf>`. */
+export type SafetyNetWarning = {
+  /** True when the block count changed, so the culprit may be the block before `index`. */
+  alsoCheckPrevious: boolean;
+  /** The block's attribute keys (not values). */
+  attrKeys: string[];
+  /** Top-level block index, or -1 when the safety-net parse failed. */
+  index: number;
+  /** Human-readable message, including how to report the bug. */
+  message: string;
+  /** The block's node type, or `undefined` if it has none. */
+  nodeType: string | undefined;
+};
+
 /**
  * Converts an Atlassian Document Format (ADF) document or node array to
  * GitHub-flavored Markdown.
@@ -1166,7 +1186,10 @@ function blockNodeToMarkdown(
  *    and a list or quote before it can't absorb it.
  * `test/self-contained.test.ts` checks this on random documents.
  */
-export function adfToMarkdown(adf: AdfDocument | AdfNode[]): string {
+export function adfToMarkdown(
+  adf: AdfDocument | AdfNode[],
+  options?: AdfToMarkdownOptions,
+): string {
   let nodes: AdfNode[];
   try {
     const content = Array.isArray(adf) ? adf : adf?.content;
@@ -1174,10 +1197,80 @@ export function adfToMarkdown(adf: AdfDocument | AdfNode[]): string {
   } catch {
     return "";
   }
-  const blocks = nodes.map((_, i) => serialiseTopLevelBlock(nodes, i));
-  for (const i of differingBlocks(nodes, blocks))
+  const warn = (warning: SafetyNetWarning): void => {
+    try {
+      (options?.onWarning ?? defaultOnWarning)(warning);
+    } catch {
+      // A failing handler must not break the conversion.
+    }
+  };
+  const results = nodes.map((_, i) => serialiseTopLevelBlock(nodes, i));
+  const blocks = results.map((r) => r.text);
+  results.forEach((r, i) => {
+    if (r.threw) warn(blockWarning(nodes, i, "threw", false));
+  });
+  const { indices, countMismatch, parseThrew } = differingBlocks(nodes, blocks);
+  if (parseThrew) warn(parseFailureWarning());
+  indices.forEach((i, n) => {
     blocks[i] = safeBlockAdf(nodes[i]!);
+    if (parseThrew) return;
+    if (countMismatch) {
+      if (n === 0) warn(blockWarning(nodes, i, "mismatch", i > 0));
+    } else warn(blockWarning(nodes, i, "mismatch", false));
+  });
   return blocks.filter((s) => s !== "").join("\n\n");
+}
+
+/** Where bug reports about safety-net warnings go. */
+const ISSUES_URL = "https://meridianenergy.atlassian.net/browse/RPCA";
+
+const REPORT_SENTENCE = `Please report it in Jira project RPCA (${ISSUES_URL}) with a minimal ADF sample, with any sensitive text removed.`;
+
+/** Writes a warning's message to `console.warn`. */
+function defaultOnWarning(warning: SafetyNetWarning): void {
+  console.warn(warning.message);
+}
+
+/** Builds the warning for a block the serialiser threw on or the net rewrote. No page content is included. */
+function blockWarning(
+  nodes: AdfNode[],
+  index: number,
+  reason: "mismatch" | "threw",
+  alsoCheckPrevious: boolean,
+): SafetyNetWarning {
+  const block: unknown = nodes[index];
+  let nodeType: string | undefined;
+  let attrKeys: string[] = [];
+  if (block !== null && typeof block === "object") {
+    const { type, attrs } = block as { type?: unknown; attrs?: unknown };
+    if (typeof type === "string") nodeType = type;
+    if (attrs !== null && typeof attrs === "object")
+      attrKeys = Object.keys(attrs);
+  }
+  const subject = `block ${index} (${nodeType ?? "(unknown)"})${
+    alsoCheckPrevious ? ", or the block before it," : ""
+  }`;
+  const problem =
+    reason === "threw"
+      ? "couldn't be converted to Markdown"
+      : "didn't round-trip as Markdown";
+  const message =
+    `marklassian: ${subject} ${problem}, so it was written as <adf>. ` +
+    "The output is still lossless, but this is a bug in marklassian. " +
+    `To reproduce, convert \`content[${index}]\` of the input on its own, then trim it to the smallest part that still warns. ` +
+    REPORT_SENTENCE;
+  return { alsoCheckPrevious, attrKeys, index, message, nodeType };
+}
+
+/** Builds the warning for a safety-net parse that threw. */
+function parseFailureWarning(): SafetyNetWarning {
+  return {
+    alsoCheckPrevious: false,
+    attrKeys: [],
+    index: -1,
+    message: `marklassian: the safety-net parse failed, so every block was written as <adf>. ${REPORT_SENTENCE}`,
+    nodeType: undefined,
+  };
 }
 
 /** Writes a block as `<adf>`, or as an empty string if it can't be serialised. */
@@ -1191,15 +1284,19 @@ function safeBlockAdf(node: AdfNode): string {
 
 /**
  * Serialises top-level block `i`, as `blockNodesToMarkdown` would. A block
- * whose serialiser throws is written as `<adf>`.
+ * whose serialiser throws is written as `<adf>`, and `threw` is set.
  */
-function serialiseTopLevelBlock(nodes: AdfNode[], i: number): string {
+function serialiseTopLevelBlock(
+  nodes: AdfNode[],
+  i: number,
+): { text: string; threw: boolean } {
   try {
     const node = nodes[i]!;
-    if (mergesWithPrevious(nodes, i)) return blockAdf(node);
-    return blockNodeToMarkdown(node, 0, true);
+    if (mergesWithPrevious(nodes, i))
+      return { text: blockAdf(node), threw: false };
+    return { text: blockNodeToMarkdown(node, 0, true), threw: false };
   } catch {
-    return safeBlockAdf(nodes[i]!);
+    return { text: safeBlockAdf(nodes[i]!), threw: true };
   }
 }
 
@@ -1208,16 +1305,19 @@ function serialiseTopLevelBlock(nodes: AdfNode[], i: number): string {
  * that don't render the same as the source. Blocks written as `""` produce no
  * output, so only the others are compared, in order. If the block count
  * differs, which the argument above `adfToMarkdown` rules out, every block
- * from the first mismatch to the end differs. If the parse throws, every
- * block differs.
+ * from the first mismatch to the end differs, and `countMismatch` is set. If
+ * the parse throws, every block differs, and `parseThrew` is set.
  */
-function differingBlocks(nodes: AdfNode[], blocks: string[]): number[] {
+function differingBlocks(
+  nodes: AdfNode[],
+  blocks: string[],
+): { indices: number[]; countMismatch: boolean; parseThrew: boolean } {
   const kept = nodes.map((_, i) => i).filter((i) => blocks[i] !== "");
   let parsed: AdfNode[];
   try {
     parsed = markdownToAdf(kept.map((i) => blocks[i]).join("\n\n")).content;
   } catch {
-    return kept;
+    return { countMismatch: false, indices: kept, parseThrew: true };
   }
   const differs = (k: number): boolean => {
     try {
@@ -1228,11 +1328,19 @@ function differingBlocks(nodes: AdfNode[], blocks: string[]): number[] {
   };
   const positions = kept.map((_, k) => k);
   if (parsed.length === kept.length)
-    return positions.filter(differs).map((k) => kept[k]!);
+    return {
+      countMismatch: false,
+      indices: positions.filter(differs).map((k) => kept[k]!),
+      parseThrew: false,
+    };
   const compared = positions.slice(0, Math.min(parsed.length, kept.length));
   const first = compared.find(differs) ?? compared.length;
   // Extra parsed blocks with every pair matching: the last block made them.
-  return kept.slice(Math.min(first, kept.length - 1));
+  return {
+    countMismatch: true,
+    indices: kept.slice(Math.min(first, kept.length - 1)),
+    parseThrew: false,
+  };
 }
 
 export { normaliseForComparison, rendersSame } from "./compare.js";
