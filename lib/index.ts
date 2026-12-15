@@ -720,6 +720,7 @@ function needsInlineAdf(
   prev: AdfNode | undefined,
   next: AdfNode | undefined,
 ): boolean {
+  if (hasDisallowedAttrs(node)) return true;
   if (node.type === "hardBreak") {
     // A break at either edge is dropped; two in a row make a blank line.
     return !prev || !next || next.type === "hardBreak";
@@ -734,18 +735,8 @@ function needsInlineAdf(
   if (text === "") return true;
   if (types.some((t) => !MARKDOWN_MARKS.has(t))) return true;
   if (new Set(types).size !== types.length) return true;
-  if (
-    marks.some(
-      (m) => m.type !== "link" && m.attrs && Object.keys(m.attrs).length,
-    )
-  )
-    return true;
-  if (
-    link &&
-    (types[0] !== "link" ||
-      Object.keys(link.attrs ?? {}).some((k) => k !== "href"))
-  )
-    return true;
+  if (marks.some(hasDisallowedAttrs)) return true;
+  if (link && types[0] !== "link") return true;
   if (link && /[<>\\\n]/.test(href)) return true;
   if (types.includes("code") && types.some((t) => t !== "code" && t !== "link"))
     return true;
@@ -877,16 +868,51 @@ const ADF_OPEN = "<adf>";
 
 const LIST_TYPES = new Set(["bulletList", "orderedList"]);
 
-/** True when a node has an attribute other than `localId`, which the comparison rule ignores. */
-const hasAttrsBesidesLocalId = (node: AdfNode): boolean =>
-  Object.keys(node.attrs ?? {}).some((key) => key !== "localId");
+/**
+ * The attributes the serialiser writes as Markdown, per node or mark type,
+ * with a check for each allowed value. Types not listed allow none.
+ */
+const MARKDOWN_ATTRS: Record<
+  string,
+  Record<string, (value: unknown) => boolean>
+> = {
+  codeBlock: {
+    language: (v) => typeof v === "string" && /^[^\s`]+$/.test(v),
+  },
+  heading: {
+    level: (v) =>
+      Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 6,
+  },
+  link: { href: (v) => typeof v === "string" },
+  orderedList: { order: (v) => Number.isInteger(v) && (v as number) >= 0 },
+  panel: {
+    panelType: (v) =>
+      typeof v === "string" && Object.hasOwn(PANEL_ALERT_MARKERS, v),
+  },
+};
+
+/**
+ * True when a node or mark has an attribute Markdown can't hold: any key
+ * besides `localId` (which the comparison rule ignores) that isn't in
+ * `MARKDOWN_ATTRS` for its type, or whose value fails that check.
+ */
+function hasDisallowedAttrs(item: AdfNode | AdfMark): boolean {
+  const allowed = Object.hasOwn(MARKDOWN_ATTRS, item.type)
+    ? MARKDOWN_ATTRS[item.type]!
+    : {};
+  return Object.entries(item.attrs ?? {}).some(
+    ([key, value]) =>
+      key !== "localId" &&
+      !(Object.hasOwn(allowed, key) && allowed[key]!(value)),
+  );
+}
 
 /** True when a paragraph is non-empty and carries no marks or attributes of its own. */
 function isPlainParagraph(node: AdfNode): boolean {
   return (
     node.type === "paragraph" &&
     !node.marks?.length &&
-    !hasAttrsBesidesLocalId(node) &&
+    !hasDisallowedAttrs(node) &&
     (node.content?.length ?? 0) > 0
   );
 }
@@ -898,16 +924,13 @@ function isPlainParagraph(node: AdfNode): boolean {
  */
 function isPlainList(node: AdfNode): boolean {
   if (node.marks?.length) return false;
-  if (
-    Object.keys(node.attrs ?? {}).some((k) => k !== "localId" && k !== "order")
-  )
-    return false;
+  if (hasDisallowedAttrs(node)) return false;
   return (node.content ?? []).every((item) => {
     const [first, ...rest] = item.content ?? [];
     if (
       item.type !== "listItem" ||
       item.marks?.length ||
-      hasAttrsBesidesLocalId(item) ||
+      hasDisallowedAttrs(item) ||
       !first ||
       !isPlainParagraph(first)
     )
@@ -949,13 +972,7 @@ function isPlainCodeBlock(node: AdfNode): boolean {
     text.marks?.length
   )
     return false;
-  const attrs = node.attrs ?? {};
-  return Object.entries(attrs).every(
-    ([key, value]) =>
-      key === "language" &&
-      typeof value === "string" &&
-      /^[^\s`]+$/.test(value),
-  );
+  return !hasDisallowedAttrs(node);
 }
 
 /**
@@ -964,18 +981,18 @@ function isPlainCodeBlock(node: AdfNode): boolean {
  * cells that each hold one plain paragraph without a line break.
  */
 function isPlainTable(node: AdfNode): boolean {
-  if (hasAttrsBesidesLocalId(node) || node.marks?.length) return false;
+  if (hasDisallowedAttrs(node) || node.marks?.length) return false;
   const rows = node.content ?? [];
   const width = rows[0]?.content?.length ?? 0;
   if (rows.length === 0 || width === 0) return false;
   return rows.every((row, r) => {
-    if (row.type !== "tableRow" || hasAttrsBesidesLocalId(row)) return false;
+    if (row.type !== "tableRow" || hasDisallowedAttrs(row)) return false;
     const cells = row.content ?? [];
     return (
       cells.length === width &&
       cells.every((cell) => {
         if (cell.type !== (r === 0 ? "tableHeader" : "tableCell")) return false;
-        if (hasAttrsBesidesLocalId(cell)) return false;
+        if (hasDisallowedAttrs(cell)) return false;
         const [only] = cell.content ?? [];
         return (
           cell.content?.length === 1 &&
@@ -1026,7 +1043,7 @@ function blockNodeToMarkdown(
   indent = 0,
   topLevel = false,
 ): string {
-  if (node.marks?.length) return blockAdf(node);
+  if (node.marks?.length || hasDisallowedAttrs(node)) return blockAdf(node);
   switch (node.type) {
     case "panel": {
       const panelType = node.attrs?.panelType;
@@ -1034,14 +1051,7 @@ function blockNodeToMarkdown(
         ? PANEL_ALERT_MARKERS[panelType]
         : undefined;
       const content = node.content ?? [];
-      if (
-        !topLevel ||
-        !marker ||
-        Object.keys(node.attrs ?? {}).some(
-          (key) => key !== "localId" && key !== "panelType",
-        )
-      )
-        return blockAdf(node);
+      if (!topLevel || !marker) return blockAdf(node);
       // Content that needs <adf> would not read back inside the alert.
       const inner = blockNodesToMarkdown(content);
       if (content.length === 0 || inner.includes(ADF_OPEN))

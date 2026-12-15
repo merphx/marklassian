@@ -7,6 +7,9 @@ import {
   assertRendersSame,
   assertStartsWith,
 } from "./test-helpers.js";
+import losslessAttrs from "./fixtures/lossless-attrs.json" with {
+  type: "json",
+};
 import losslessBlocks from "./fixtures/lossless-blocks.json" with {
   type: "json",
 };
@@ -20,6 +23,7 @@ import panels from "./fixtures/panels.json" with { type: "json" };
 const test = anyTest as unknown as TestFn<void>;
 
 const fixtures = {
+  "lossless-attrs": losslessAttrs,
   "lossless-blocks": losslessBlocks,
   "lossless-inline": losslessInline,
   panels,
@@ -27,7 +31,9 @@ const fixtures = {
 
 for (const [name, doc] of Object.entries(fixtures)) {
   test(`${name} round-trips`, (t) => {
-    const markdown = adfToMarkdown(doc as any);
+    const markdown = adfToMarkdown(doc as any, {
+      onWarning: (w) => t.fail(w.message),
+    });
     const back = markdownToAdf(markdown);
     assertRendersSame(t, back, doc as any, markdown);
   });
@@ -275,15 +281,25 @@ function assertNetCatches(t: any, input: any): string {
   return markdown;
 }
 
-test("safety net: paragraph with an unknown attribute falls back to <adf>", (t) => {
-  assertNetCatches(
+/** Asserts that `input` round-trips, that its Markdown contains `<adf>`, and that stage 1 made that call without a warning. */
+function assertStageOneFallback(t: any, input: any): string {
+  const markdown = adfToMarkdown(input, {
+    onWarning: (w) => t.fail(w.message),
+  });
+  assertRendersSame(t, markdownToAdf(markdown), input, markdown);
+  assertIncludes(t, markdown, ADF);
+  return markdown;
+}
+
+test("paragraph with an unknown attribute falls back to <adf> in stage 1", (t) => {
+  assertStageOneFallback(
     t,
     doc(para("before"), { ...para("odd"), attrs: { foo: 1 } }, para("after")),
   );
 });
 
-test("safety net: rule with an unknown attribute falls back to <adf>", (t) => {
-  assertNetCatches(t, doc(para("a"), { type: "rule", attrs: { x: 1 } }));
+test("rule with an unknown attribute falls back to <adf> in stage 1", (t) => {
+  assertStageOneFallback(t, doc(para("a"), { type: "rule", attrs: { x: 1 } }));
 });
 
 test("safety net: heading ending in ' #' keeps its hash", (t) => {
@@ -294,8 +310,8 @@ test("safety net: heading ending in ' #' keeps its hash", (t) => {
   assertNotStartsWith(t, md, "## ");
 });
 
-test("safety net: panel with panelType 'constructor' falls back to <adf>", (t) => {
-  assertNetCatches(
+test("panel with panelType 'constructor' falls back to <adf> in stage 1", (t) => {
+  assertStageOneFallback(
     t,
     doc({
       type: "panel",
@@ -362,4 +378,31 @@ test("safety net: an unserialisable block doesn't swap the blocks after it", (t)
     ) as any,
   );
   t.is(md, "a\n\nc\n\nd");
+});
+
+test("strong carrying only localId is written as Markdown", (t) => {
+  const input = doc(para("a"), {
+    type: "paragraph",
+    content: [
+      { ...text("x"), marks: [{ type: "strong", attrs: { localId: "x" } }] },
+    ],
+  });
+  const md = adfToMarkdown(input as any, {
+    onWarning: (w) => t.fail(w.message),
+  });
+  t.is(md, "a\n\n**x**");
+  assertRendersSame(t, markdownToAdf(md), input as any, md);
+});
+
+test("bulletList with an order attribute is written as <adf>", (t) => {
+  const input = doc({
+    type: "bulletList",
+    attrs: { order: 3 },
+    content: [{ type: "listItem", content: [para("x")] }],
+  });
+  const md = adfToMarkdown(input as any, {
+    onWarning: (w) => t.fail(w.message),
+  });
+  assertStartsWith(t, md, BLOCK_ADF);
+  assertRendersSame(t, markdownToAdf(md), input as any, md);
 });

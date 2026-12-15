@@ -39,8 +39,15 @@ test("serialiser throw warns once, without content", (t) => {
 });
 
 test("attribute keys are reported, values are not", (t) => {
-  const { warnings } = collect(doc(bad({ secret: "s3cret" })));
-  t.deepEqual(warnings[0]!.attrKeys, ["secret"]);
+  // Allowed keys, so stage 1 reaches the serialiser and it throws on `content`.
+  const { warnings } = collect(
+    doc({
+      type: "heading",
+      attrs: { level: 2, localId: "s3cret" },
+      content: "x",
+    }),
+  );
+  t.deepEqual(warnings[0]!.attrKeys, ["level", "localId"]);
   assertExcludes(t, warnings[0]!.message, "s3cret");
 });
 

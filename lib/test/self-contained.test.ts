@@ -152,14 +152,15 @@ for (let index = 0; index < CASES; index++) {
   const doc = { type: "doc", version: 1, content };
 
   test(`self-contained blocks: seed ${SEED} case ${index}`, (t) => {
-    const markdown = adfToMarkdown(doc as never);
+    const noWarn = { onWarning: (w: { message: string }) => t.fail(w.message) };
+    const markdown = adfToMarkdown(doc as never, noWarn);
     assertRendersSame(t, markdownToAdf(markdown), doc as never, markdown);
 
     // Each block on its own, as the serialiser writes it in context.
     const parts = content.map((node, j) =>
       j > 0 && LISTS.has(node.type) && content[j - 1]!.type === node.type
         ? blockAdf(node)
-        : adfToMarkdown([node] as never),
+        : adfToMarkdown([node] as never, noWarn),
     );
     // No context effects: the document is exactly its blocks written alone.
     const keptParts = content.map((_, j) => j).filter((j) => parts[j] !== "");
