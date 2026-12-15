@@ -44,15 +44,28 @@ test("attribute keys are reported, values are not", (t) => {
   assertExcludes(t, warnings[0]!.message, "s3cret");
 });
 
-test("a block with no type warns through the parse failure", (t) => {
-  // The spec expected no warning, but stage 1 writes block <adf> whose
-  // missing type makes the safety-net parse throw.
-  const { out, warnings } = collect(doc({ foo: 1 }));
+test("an invalid block warns once and the others stay Markdown", (t) => {
+  const { out, warnings } = collect(doc(text("a"), { x: 1 }, text("b")));
   t.is(warnings.length, 1);
-  t.is(warnings[0]!.index, -1);
-  t.is(warnings[0]!.nodeType, undefined);
-  assertIncludes(t, warnings[0]!.message, "the safety-net parse failed");
-  assertIncludes(t, out, "<adf>");
+  const w = warnings[0]!;
+  t.is(w.index, 1);
+  t.is(w.nodeType, undefined);
+  t.false(w.alsoCheckPrevious);
+  assertIncludes(t, w.message, "block 1 is not valid ADF");
+  assertExcludes(t, w.message, "Jira");
+  const parts = out.split("\n\n");
+  t.is(parts[0], "a");
+  t.is(parts[2], "b");
+  assertIncludes(t, parts[1]!, "<adf>");
+});
+
+test("a null block behaves the same and doesn't throw", (t) => {
+  const { out, warnings } = collect(doc(text("a"), null, text("b")));
+  t.is(warnings.length, 1);
+  t.is(warnings[0]!.index, 1);
+  t.deepEqual(warnings[0]!.attrKeys, []);
+  assertIncludes(t, out, "a");
+  assertIncludes(t, out, "b");
 });
 
 test("a throwing handler doesn't make adfToMarkdown throw", (t) => {

@@ -1204,12 +1204,25 @@ export function adfToMarkdown(
       // A failing handler must not break the conversion.
     }
   };
-  const results = nodes.map((_, i) => serialiseTopLevelBlock(nodes, i));
+  const invalid = new Set<number>();
+  nodes.forEach((node, i) => {
+    if (!isValidBlock(node)) invalid.add(i);
+  });
+  const results = nodes.map((_, i) =>
+    invalid.has(i)
+      ? { text: safeBlockAdf(nodes[i]!), threw: false }
+      : serialiseTopLevelBlock(nodes, i),
+  );
   const blocks = results.map((r) => r.text);
   results.forEach((r, i) => {
-    if (r.threw) warn(blockWarning(nodes, i, "threw", false));
+    if (invalid.has(i)) warn(invalidBlockWarning(nodes, i));
+    else if (r.threw) warn(blockWarning(nodes, i, "threw", false));
   });
-  const { indices, countMismatch, parseThrew } = differingBlocks(nodes, blocks);
+  const { indices, countMismatch, parseThrew } = differingBlocks(
+    nodes,
+    blocks,
+    invalid,
+  );
   if (parseThrew) warn(parseFailureWarning());
   indices.forEach((i, n) => {
     blocks[i] = safeBlockAdf(nodes[i]!);
@@ -1262,6 +1275,36 @@ function blockWarning(
   return { alsoCheckPrevious, attrKeys, index, message, nodeType };
 }
 
+/** True when a block is an object with a string `type`. */
+function isValidBlock(node: unknown): boolean {
+  return (
+    node !== null &&
+    typeof node === "object" &&
+    typeof (node as { type?: unknown }).type === "string"
+  );
+}
+
+/** Reads a block's attribute keys defensively. */
+function readAttrKeys(block: unknown): string[] {
+  if (block === null || typeof block !== "object") return [];
+  const attrs = (block as { attrs?: unknown }).attrs;
+  return attrs !== null && typeof attrs === "object" ? Object.keys(attrs) : [];
+}
+
+/** Builds the warning for a block that isn't valid ADF. This isn't a library bug, so it doesn't ask for a report. */
+function invalidBlockWarning(
+  nodes: AdfNode[],
+  index: number,
+): SafetyNetWarning {
+  return {
+    alsoCheckPrevious: false,
+    attrKeys: readAttrKeys(nodes[index]),
+    index,
+    message: `marklassian: block ${index} is not valid ADF (it has no node type), so it was written as <adf> unchanged. markdownToAdf will reject it until the source document is fixed.`,
+    nodeType: undefined,
+  };
+}
+
 /** Builds the warning for a safety-net parse that threw. */
 function parseFailureWarning(): SafetyNetWarning {
   return {
@@ -1311,8 +1354,11 @@ function serialiseTopLevelBlock(
 function differingBlocks(
   nodes: AdfNode[],
   blocks: string[],
+  invalid: ReadonlySet<number> = new Set(),
 ): { indices: number[]; countMismatch: boolean; parseThrew: boolean } {
-  const kept = nodes.map((_, i) => i).filter((i) => blocks[i] !== "");
+  const kept = nodes
+    .map((_, i) => i)
+    .filter((i) => blocks[i] !== "" && !invalid.has(i));
   let parsed: AdfNode[];
   try {
     parsed = markdownToAdf(kept.map((i) => blocks[i]).join("\n\n")).content;
