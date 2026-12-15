@@ -16,6 +16,10 @@
     - a heading with no `level` (invalid ADF)
     - inline text with leading, trailing or repeated whitespace, marks in a non-standard order, hard breaks at a line edge or doubled, and adjacent lists of the same type
 - `adfToMarkdown` also parses its own output once more and writes any top-level block that doesn't round-trip as `<adf>`. If the block counts differ, it rewrites everything from the first mismatch onwards. 500 blocks take about 4 ms in the test suite. It never throws. If a block can't be serialised as JSON at all (it contains a BigInt or a circular value, for example), the whole top-level block is dropped from the output.
+- An allow-list of the attributes each node and mark can carry as Markdown now decides unknown-attribute and bad-value fallbacks in stage 1, at any depth, and these fallbacks raise no warning. Stage 1 writes `<adf>` for unknown attributes and for bad values such as `level: 9`, `order: "3"`, `order: -1` and `panelType: "constructor"`. A heading with no `level`, or a link with no `href`, becomes `<adf>` there too. Three results differ from the earlier 2.0.0 work:
+    - a mark carrying only `localId` becomes Markdown (it was inline `<adf>`)
+    - `order` on a `bulletList` becomes `<adf>`
+    - a link whose `href` isn't a string becomes `<adf>` (it was converted to a string)
 - Standard panels and GFM alerts now map to each other in both directions (see the table below). `markdownToAdf` turns a top-level alert with a body into a `panel`, where it used to give a `blockquote`. A panel with a custom type, extra attributes, or content that needs `<adf>` stays `<adf>`. Alerts only convert at document level, not inside lists, quotes or tables.
 
     | Panel type | Alert |
@@ -41,6 +45,7 @@ Regenerate any stored `adfToMarkdown` or `markdownToAdf` output and snapshots. U
 
 ### New Features
 
+- New `onWarning` option for `adfToMarkdown(adf, { onWarning })`. When the safety net rewrites a block, or a top-level block's serialiser throws, the library raises a warning that names the block index and node type and asks for a bug report in Jira project RPCA. The default handler is `console.warn`. Pass your own handler to redirect warnings, or `() => {}` to silence them. Warnings carry no page content. A block that isn't an object with a string `type` gets an "is not valid ADF" warning instead, with no bug-report request. The new `AdfToMarkdownOptions` and `SafetyNetWarning` types describe the option and the warning.
 - New `rendersSame(a, b)` export: returns `true` when two ADF documents are equal under the library's rules (`localId` ignored except on `taskList` and `taskItem`, and explicit default `order: 1` or `language: "text"` equal to leaving them out). `normaliseForComparison`, which applies those rules, is exported too.
 
 ## 1.5.1
