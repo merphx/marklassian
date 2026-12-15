@@ -136,31 +136,11 @@
       "content": [
         {
           "type": "text",
-          "text": "Literal asterisks: "
+          "text": "Literal asterisks: *not bold*, *"
         },
         {
           "type": "text",
-          "text": "*"
-        },
-        {
-          "type": "text",
-          "text": "not bold"
-        },
-        {
-          "type": "text",
-          "text": "*"
-        },
-        {
-          "type": "text",
-          "text": ", "
-        },
-        {
-          "type": "text",
-          "text": "*"
-        },
-        {
-          "type": "text",
-          "text": "not bold",
+          "text": "not bold*",
           "marks": [
             {
               "type": "em"
@@ -169,7 +149,11 @@
         },
         {
           "type": "text",
-          "text": "*",
+          "text": " Literal underscores: _not italic_, _"
+        },
+        {
+          "type": "text",
+          "text": "not bold_",
           "marks": [
             {
               "type": "em"
@@ -178,61 +162,7 @@
         },
         {
           "type": "text",
-          "text": " Literal underscores: "
-        },
-        {
-          "type": "text",
-          "text": "_"
-        },
-        {
-          "type": "text",
-          "text": "not italic"
-        },
-        {
-          "type": "text",
-          "text": "_"
-        },
-        {
-          "type": "text",
-          "text": ", "
-        },
-        {
-          "type": "text",
-          "text": "_"
-        },
-        {
-          "type": "text",
-          "text": "not bold",
-          "marks": [
-            {
-              "type": "em"
-            }
-          ]
-        },
-        {
-          "type": "text",
-          "text": "_",
-          "marks": [
-            {
-              "type": "em"
-            }
-          ]
-        },
-        {
-          "type": "text",
-          "text": " Literal backticks: "
-        },
-        {
-          "type": "text",
-          "text": "`"
-        },
-        {
-          "type": "text",
-          "text": "not code"
-        },
-        {
-          "type": "text",
-          "text": "`"
+          "text": " Literal backticks: `not code`"
         }
       ]
     },
@@ -241,11 +171,7 @@
       "content": [
         {
           "type": "text",
-          "text": "#"
-        },
-        {
-          "type": "text",
-          "text": " escaped hash at line start (not a heading)"
+          "text": "# escaped hash at line start (not a heading)"
         }
       ]
     },

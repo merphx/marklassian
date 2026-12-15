@@ -260,3 +260,20 @@ test("strikethrough text containing bold produces both marks on the inner text",
     ],
   });
 });
+
+test("Omits order attrs when the list starts at 1", (t) => {
+  const list = markdownToAdf("1. a").content[0]!;
+  t.is(list.type, "orderedList");
+  t.false("attrs" in list);
+});
+
+test("Keeps order attrs for lists starting at 0 or 3", (t) => {
+  t.deepEqual(markdownToAdf("0. a").content[0]!.attrs, { order: 0 });
+  t.deepEqual(markdownToAdf("3. a").content[0]!.attrs, { order: 3 });
+});
+
+test("Omits language for a fence with no info string", (t) => {
+  const block = markdownToAdf("```\ncode\n```").content[0]!;
+  t.is(block.type, "codeBlock");
+  t.false("attrs" in block);
+});

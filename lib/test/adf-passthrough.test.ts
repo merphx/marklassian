@@ -1,6 +1,6 @@
 import anyTest, { type TestFn } from "ava";
 import { marked } from "marked";
-import { markdownToAdf } from "../index";
+import { adfToMarkdown, markdownToAdf } from "../index";
 import adfPassthroughAdf from "./fixtures/adf-passthrough.json" with {
   type: "json",
 };
@@ -662,4 +662,127 @@ test("keeps an image in a tight list item as a media node", (t) => {
     item?.content?.map((n) => n.type),
     ["paragraph", "mediaSingle", "paragraph"],
   );
+});
+
+// --- escaping of <adf> JSON ---
+
+test("round-trips an unknown inline node whose text contains </adf>", (t) => {
+  const doc = {
+    version: 1,
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [{ type: "mystery", attrs: { text: "a </adf> b" } }],
+      },
+    ],
+  };
+  t.deepEqual(markdownToAdf(adfToMarkdown(doc as never)), doc);
+});
+
+test("round-trips an unknown inline node with | inside a table cell", (t) => {
+  const doc = {
+    version: 1,
+    type: "doc",
+    content: [
+      {
+        type: "table",
+        content: [
+          {
+            type: "tableRow",
+            content: [
+              {
+                type: "tableHeader",
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [{ type: "text", text: "H" }],
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            type: "tableRow",
+            content: [
+              {
+                type: "tableCell",
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [{ type: "mystery", attrs: { text: "a | b" } }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const md = adfToMarkdown(doc as never);
+  t.is(md.split("\n").filter((l) => l.startsWith("|")).length, 3);
+  const back = markdownToAdf(md) as never as {
+    content: { type: string; content: unknown[] }[];
+  };
+  t.is(back.content[0]!.type, "table");
+  t.is(back.content[0]!.content.length, 2);
+  t.deepEqual(back.content[0]!.content[1], doc.content[0]!.content[1]);
+});
+
+test("round-trips an unknown top-level block node that contains </adf> (regression guard)", (t) => {
+  const doc = {
+    version: 1,
+    type: "doc",
+    content: [{ type: "mysteryBlock", attrs: { text: "x </adf> y" } }],
+  };
+  t.deepEqual(markdownToAdf(adfToMarkdown(doc as never)), doc);
+});
+
+test("round-trips an unknown block node containing </adf> inside a blockquote (regression guard)", (t) => {
+  const doc = {
+    version: 1,
+    type: "doc",
+    content: [
+      {
+        type: "blockquote",
+        content: [{ type: "mysteryBlock", attrs: { text: "x </adf> y" } }],
+      },
+    ],
+  };
+  t.deepEqual(markdownToAdf(adfToMarkdown(doc as never)), doc);
+});
+
+test("round-trips an unknown block node containing </adf> inside a table cell", (t) => {
+  const para = (text: string) => ({
+    type: "paragraph",
+    content: [{ type: "text", text }],
+  });
+  const doc = {
+    version: 1,
+    type: "doc",
+    content: [
+      {
+        type: "table",
+        content: [
+          {
+            type: "tableRow",
+            content: [{ type: "tableHeader", content: [para("H")] }],
+          },
+          {
+            type: "tableRow",
+            content: [
+              {
+                type: "tableCell",
+                content: [
+                  { type: "mysteryBlock", attrs: { text: "x </adf> y" } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  t.deepEqual(markdownToAdf(adfToMarkdown(doc as never)), doc as never);
 });

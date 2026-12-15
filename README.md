@@ -88,6 +88,24 @@ If the tag content is not valid JSON, or any parsed value is not an object with 
 
 Converts a Markdown string to an ADF document object (JSON serialisable).
 
+### `adfToMarkdown(adf: AdfDocument | AdfNode[], options?: AdfToMarkdownOptions): string`
+
+Converts ADF to Markdown, losslessly: anything Markdown can't carry is written as an `<adf>` tag, so converting back gives the same document. Standard panels become GFM alerts (`> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]` and `> [!CAUTION]`). Alerts only convert at document level: panels inside lists, quotes or tables stay `<adf>`. It never throws.
+
+Use `rendersSame(a, b)` to compare two ADF documents the way the library does (`localId` ignored except on task lists and task items, default `order` and `language` values equal to leaving them out).
+
+### Warnings
+
+`adfToMarkdown` checks its own output. If a top-level block's serialiser throws, or a block doesn't round-trip as Markdown, it writes that block as `<adf>` and raises a warning. The output is still lossless, but the warning means a bug in marklassian, so report it in Jira project RPCA (<https://meridianenergy.atlassian.net/browse/RPCA>) with a minimal ADF sample. The message names the block index and node type, never page content. A block that isn't valid ADF (not an object with a string `type`) also warns, but that's a problem with the input, not a bug.
+
+Warnings go to `console.warn`. Pass `onWarning` to send them elsewhere, or `() => {}` to silence them:
+
+```typescript
+adfToMarkdown(adf, { onWarning: (w) => logger.warn(`page 123: ${w.message}`) });
+```
+
+A handler that throws can't make `adfToMarkdown` throw. Add context before the message if you like, but leave the message as it is.
+
 ### Types
 
 ```typescript

@@ -1,5 +1,53 @@
 # Changelog
 
+## 2.0.0
+
+`adfToMarkdown` is now lossless by default: Markdown that goes back through `markdownToAdf` gives the same document. There's no opt-out. If you display the output rather than convert it back, expect `<adf>` tags where 1.5.1 wrote lossy Markdown. Run `adfToMarkdown` on a sample of your documents and search the output for `<adf>` before you upgrade. Upgrading changes the output for many documents, so this is a major release.
+
+### Breaking changes
+
+- `adfToMarkdown` writes anything that wouldn't round-trip as an `<adf>` tag. That covers:
+    - every task list, and unsupported marks (underline, colour, sub- and superscript, inline comments)
+    - media
+    - tables with attributes other than `localId`, rich or empty cells, no header row, or uneven rows
+    - lists with rich items or extra attributes
+    - code blocks with `language: ""` or several text nodes
+    - empty paragraphs, and aligned or indented blocks
+    - a heading with no `level` (invalid ADF)
+    - inline text with leading, trailing or repeated whitespace, marks in a non-standard order, hard breaks at a line edge or doubled, and adjacent lists of the same type
+- `adfToMarkdown` also parses its own output once more and writes any top-level block that doesn't round-trip as `<adf>`. If the block counts differ, it rewrites everything from the first mismatch onwards. Converting a real Confluence page takes about 2 ms or less, and 500 blocks of real page content take about 16 ms. It never throws. If a block can't be serialised as JSON at all (it contains a BigInt or a circular value, for example), the whole top-level block is dropped from the output.
+- An allow-list of the attributes each node and mark can carry as Markdown now decides unknown-attribute and bad-value fallbacks in stage 1, at any depth, and these fallbacks raise no warning. Stage 1 writes `<adf>` for unknown attributes and for bad values such as `level: 9`, `order: "3"`, `order: -1` and `panelType: "constructor"`. A heading with no `level`, or a link with no `href`, becomes `<adf>` there too. Three results differ from the earlier 2.0.0 work:
+    - a mark carrying only `localId` becomes Markdown (it was inline `<adf>`)
+    - `order` on a `bulletList` becomes `<adf>`
+    - a link whose `href` isn't a string becomes `<adf>` (it was converted to a string)
+- Standard panels and GFM alerts now map to each other in both directions (see the table below). `markdownToAdf` turns a top-level alert with a body into a `panel`, where it used to give a `blockquote`. A panel with a custom type, extra attributes, or content that needs `<adf>` stays `<adf>`. Alerts only convert at document level, not inside lists, quotes or tables.
+
+    | Panel type | Alert |
+    | --- | --- |
+    | info | `[!NOTE]` |
+    | note | `[!IMPORTANT]` |
+    | success | `[!TIP]` |
+    | warning | `[!WARNING]` |
+    | error | `[!CAUTION]` |
+
+- `markdownToAdf`: an `orderedList` starting at 1 has no `attrs`, and a fence with no info string has no `language`. A ` ```text ` fence keeps `language: "text"`.
+- `markdownToAdf`: adjacent text nodes with the same marks are merged, so escaped characters no longer split text. Non-breaking spaces are preserved.
+- `markdownToAdf`: `**[x](u)**` keeps the link (marks `[strong, link]`), ``**`x`**`` gives `[code]` (it was `[strong]`), and a hard break inside emphasis or a link becomes `hardBreak`.
+- `adfToMarkdown` writes `***x***` as `**_x_**`, and escapes more characters (`<`, `|`, `&` entities, autolink forms and line-start block openers).
+- `<adf>` JSON escapes `<` and `|` as `\u003c` and `\u007c`.
+
+Regenerate any stored `adfToMarkdown` or `markdownToAdf` output and snapshots. Use `rendersSame` to compare ADF without depending on these defaults.
+
+### Bug Fixes
+
+- A list that starts at `0.` keeps `order: 0` instead of losing it.
+- A code block whose content holds a backtick line with up to 3 leading spaces, or with trailing spaces or tabs, no longer closes early and spills into the following blocks. 1.5.1 has this bug.
+
+### New Features
+
+- New `onWarning` option for `adfToMarkdown(adf, { onWarning })`. When the safety net rewrites a block, or a top-level block's serialiser throws, the library raises a warning that names the block index and node type and asks for a bug report in Jira project RPCA. The default handler is `console.warn`. Pass your own handler to redirect warnings, or `() => {}` to silence them. Warnings carry no page content. A block that isn't an object with a string `type` gets an "is not valid ADF" warning instead, with no bug-report request. The new `AdfToMarkdownOptions` and `SafetyNetWarning` types describe the option and the warning.
+- New `rendersSame(a, b)` export: returns `true` when two ADF documents are equal under the library's rules (`localId` ignored except on `taskList` and `taskItem`, and explicit default `order: 1` or `language: "text"` equal to leaving them out). `normaliseForComparison`, which applies those rules, is exported too.
+
 ## 1.5.1
 
 ### Bug Fixes

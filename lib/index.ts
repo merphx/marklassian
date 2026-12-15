@@ -1,6 +1,7 @@
 import { Marked } from "marked";
 import type { Token, Tokens } from "marked";
 import { ALLOWED_CONTENT } from "./adf-content.js";
+import { rendersSame } from "./compare.js";
 
 type AdfNode = {
   type: string;
@@ -79,6 +80,16 @@ const marked = new Marked({
  * @returns a random UUID v4 string
  */
 const generateLocalId = (): string => globalThis.crypto.randomUUID();
+
+/**
+ * Serialises ADF for an `<adf>` tag. `<` and `|` are written as unicode escapes so the JSON
+ * can't close the tag early or split a table cell; `JSON.parse` decodes them back.
+ */
+function adfJson(node: AdfNode | AdfNode[]): string {
+  return JSON.stringify(node)
+    .replace(/</g, "\\u003c")
+    .replace(/\|/g, "\\u007c");
+}
 
 /**
  * Parses an <adf>...</adf> HTML token value and returns the embedded ADF node(s).
@@ -181,7 +192,9 @@ function tokensToAdf(
           } else {
             return {
               type: token.ordered ? "orderedList" : "bulletList",
-              ...(token.ordered ? { attrs: { order: token.start || 1 } } : {}),
+              ...(token.ordered && token.start !== "" && token.start !== 1
+                ? { attrs: { order: token.start } }
+                : {}),
               content: token.items.map((item: RelaxedToken) =>
                 processListItem(item),
               ),
@@ -191,7 +204,7 @@ function tokensToAdf(
         case "code":
           return {
             type: "codeBlock",
-            attrs: { language: token.lang || "text" },
+            ...(token.lang ? { attrs: { language: token.lang } } : {}),
             content: [
               {
                 type: "text",
@@ -200,11 +213,14 @@ function tokensToAdf(
             ],
           };
 
-        case "blockquote":
+        case "blockquote": {
+          const panel = parent === "doc" ? alertToPanel(token) : null;
+          if (panel) return panel;
           return {
             type: "blockquote",
             content: tokensToAdf(token.tokens, "blockquote"),
           };
+        }
 
         case "hr":
           return { type: "rule" };
@@ -224,6 +240,40 @@ function tokensToAdf(
     })
     .filter(Boolean)
     .flat() as AdfNode[];
+}
+
+/** GFM alert markers and the panel type each one stands for. */
+const ALERT_PANEL_TYPES: Record<string, string> = {
+  CAUTION: "error",
+  IMPORTANT: "note",
+  NOTE: "info",
+  TIP: "success",
+  WARNING: "warning",
+};
+
+const PANEL_ALERT_MARKERS = Object.fromEntries(
+  Object.entries(ALERT_PANEL_TYPES).map(([marker, type]) => [type, marker]),
+);
+
+/**
+ * Turns a blockquote into a panel when its raw first line is exactly a GFM
+ * alert marker and a body follows. Returns null otherwise, so the caller
+ * keeps the blockquote. The body is re-lexed from the raw text because the
+ * compact form puts it in the marker's own paragraph.
+ */
+function alertToPanel(token: RelaxedToken): AdfNode | null {
+  const lines = (token.raw as string).replace(/\n+$/, "").split("\n");
+  const match = /^ {0,3}> ?\[!([A-Z]+)\][ \t]*$/.exec(lines[0]!);
+  const panelType = match && ALERT_PANEL_TYPES[match[1]!];
+  if (!panelType) return null;
+  const body = lines
+    .slice(1)
+    .map((line) => line.replace(/^ {0,3}> ?/, ""))
+    .join("\n");
+  if (body.trim() === "") return null;
+  const content = tokensToAdf(marked.lexer(body), "blockquote");
+  if (content.length === 0) return null;
+  return { type: "panel", attrs: { panelType }, content };
 }
 
 function createMediaNode(token: Tokens.Image): AdfNode {
@@ -416,7 +466,9 @@ function processListItem(item: RelaxedToken): AdfNode {
         } else {
           itemContent.push({
             type: token.ordered ? "orderedList" : "bulletList",
-            ...(token.ordered ? { attrs: { order: token.start || 1 } } : {}),
+            ...(token.ordered && token.start !== "" && token.start !== 1
+              ? { attrs: { order: token.start } }
+              : {}),
             content: token.items.map((nestedItem: RelaxedToken) =>
               processListItem(nestedItem),
             ),
@@ -482,7 +534,9 @@ function processTaskItem(item: RelaxedToken): AdfNode {
         } else {
           itemContent.push({
             type: token.ordered ? "orderedList" : "bulletList",
-            ...(token.ordered ? { attrs: { order: token.start || 1 } } : {}),
+            ...(token.ordered && token.start !== "" && token.start !== 1
+              ? { attrs: { order: token.start } }
+              : {}),
             content: token.items.map((nestedItem: RelaxedToken) =>
               processListItem(nestedItem),
             ),
@@ -525,223 +579,383 @@ function getSafeText(token: RelaxedToken): string {
     return token.text
       .replace(/\n$/, "")
       .replace(/\n/g, " ")
-      .replace(/\s+/g, " ");
+      .replace(/[ \t\r\f\v]+/g, " ");
   }
 
   return "";
 }
 
-function getMarks(
-  token: RelaxedToken,
-  marks: Record<string, AdfMark> = {},
-): AdfMark[] {
-  if (token.type === "em" && !marks.em) {
-    marks.em = { type: "em" };
-  }
+/** Text nodes lifted verbatim from an `<adf>` tag: never merged with a neighbour. */
+const fromAdfTag = new WeakSet<AdfNode>();
 
-  if (token.type === "strong" && !marks.strong) {
-    marks.strong = { type: "strong" };
-  }
+/** Appends `mark` unless a mark of that type is already present. */
+function withMark(marks: AdfMark[], mark: AdfMark): AdfMark[] {
+  return marks.some((m) => m.type === mark.type) ? marks : [...marks, mark];
+}
 
-  if (token.type === "del" && !marks.strike) {
-    marks.strike = { type: "strike" };
-  }
-
-  if (token.type === "link") {
-    marks.link = {
-      type: "link",
-      attrs: { href: token.href },
-    };
-  }
-
-  if (token.type === "codespan" && !marks.code) {
-    marks.code = { type: "code" };
-  }
-
-  const nextToken = token.tokens?.[0];
-  const tokensLength = token.tokens?.length ?? 0;
-
-  // Only continue recursion if there is only one nested token
-  if (nextToken && tokensLength === 1) {
-    return getMarks(nextToken, marks);
-  }
-
-  const resolvedMarks = Object.values(marks);
-
-  if (marks.code) {
-    // Code Inline mark only supports a link or annotation mark
-    return resolvedMarks.filter(
-      (mark) => mark.type === "link" || mark.type === "code",
-    );
-  }
-
-  return resolvedMarks;
+/** A text node, omitting `marks` when there are none; code keeps only `link` beside it. */
+function textNode(text: string, marks: AdfMark[]): AdfNode {
+  const kept = marks.some((m) => m.type === "code")
+    ? marks.filter((m) => m.type === "link" || m.type === "code")
+    : marks;
+  return kept.length > 0
+    ? { type: "text", text, marks: kept }
+    : { type: "text", text };
 }
 
 /**
- * Resolves a single inline token to ADF node(s), accumulating marks as it
- * recurses into nested emphasis spans.
+ * Resolves a single inline token to ADF node(s), accumulating marks from the
+ * outermost to the innermost as it recurses into emphasis and link spans.
  *
  * - adf_inline tokens are parsed and emitted as their ADF node(s) directly,
- *   with no marks applied (ADF inline nodes such as mention and date are not
- *   text nodes and cannot carry marks).
- * - em/strong/del tokens recurse into their children, merging the token's mark
- *   into the inherited marks accumulator so all ancestors' marks are preserved.
- * - All other tokens are emitted as a single text node carrying the given marks.
- *
- * The marks parameter is only supplied during recursion; top-level callers omit it.
+ *   with no marks applied.
+ * - em/strong/del/link tokens recurse into their children, adding their mark.
+ * - codespan, escape and text tokens become one text node carrying the marks.
  */
 function resolveInlineToken(
   token: RelaxedToken,
   marks: AdfMark[] = [],
 ): AdfNode[] {
-  if (token.type === "adf_inline") {
-    const node = parseAdfTag(`<adf>${(token as AdfInlineToken).adfJson}</adf>`);
-    if (!node) return [];
-    return Array.isArray(node) ? node : [node];
+  switch (token.type) {
+    case "adf_inline": {
+      const node = parseAdfTag(
+        `<adf>${(token as AdfInlineToken).adfJson}</adf>`,
+      );
+      if (!node) return [];
+      const nodes = Array.isArray(node) ? node : [node];
+      nodes.forEach((n) => fromAdfTag.add(n));
+      return nodes;
+    }
+    case "em":
+    case "strong":
+    case "del":
+    case "link": {
+      const mark: AdfMark =
+        token.type === "link"
+          ? { type: "link", attrs: { href: (token as Tokens.Link).href } }
+          : { type: token.type === "del" ? "strike" : token.type };
+      const accumulated = withMark(marks, mark);
+      if (!token.tokens?.length)
+        return [textNode(getSafeText(token), accumulated)];
+      return token.tokens.flatMap((t) => resolveInlineToken(t, accumulated));
+    }
+    case "codespan":
+      return [textNode(getSafeText(token), withMark(marks, { type: "code" }))];
+    case "escape":
+      return [textNode((token as Tokens.Escape).text, marks)];
+    case "br":
+      return [{ type: "hardBreak" }];
+    case "text":
+      if (token.tokens) {
+        return token.tokens.flatMap((t) => resolveInlineToken(t, marks));
+      }
+      return [textNode(getSafeText(token), marks)];
+    default:
+      return [];
   }
-
-  const markForType: Record<string, AdfMark> = {
-    em: { type: "em" },
-    strong: { type: "strong" },
-    del: { type: "strike" },
-  };
-
-  const ownMark = markForType[token.type];
-  if (ownMark && token.tokens?.length) {
-    const accumulated = [...marks, ownMark];
-    return token.tokens.flatMap((t) => resolveInlineToken(t, accumulated));
-  }
-
-  return [{ type: "text", text: getSafeText(token), marks }];
 }
 
+/** True when two mark lists are identical, in order. */
+function sameMarks(a?: AdfMark[], b?: AdfMark[]): boolean {
+  return JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+}
+
+/**
+ * Converts inline tokens to ADF. Adjacent text nodes with the same marks are
+ * merged, so text split by escapes (`a\*b`) comes back as one node; nodes from
+ * an `<adf>` tag are kept as written.
+ */
 function inlineToAdf(tokens?: RelaxedToken[]): AdfNode[] {
   if (!tokens) return [];
+  const out: AdfNode[] = [];
+  for (const node of tokens.flatMap((t) => resolveInlineToken(t))) {
+    if (node.type === "text" && !node.text) continue;
+    const last = out[out.length - 1];
+    if (
+      last?.type === "text" &&
+      node.type === "text" &&
+      !fromAdfTag.has(last) &&
+      !fromAdfTag.has(node) &&
+      sameMarks(last.marks, node.marks)
+    ) {
+      out[out.length - 1] = { ...last, text: `${last.text}${node.text}` };
+    } else {
+      out.push(node);
+    }
+  }
+  return out;
+}
 
-  return tokens
-    .flatMap((token) => {
-      switch (token.type) {
-        case "text":
-          if (token.tokens) {
-            return inlineToAdf(token.tokens);
-          }
-          return [
-            {
-              type: "text",
-              text: getSafeText(token),
-              ...(token.tokens ? { content: inlineToAdf(token.tokens) } : {}),
-            },
-          ];
+/** Mark types Markdown can express. */
+const MARKDOWN_MARKS = new Set(["code", "em", "link", "strike", "strong"]);
 
-        case "em":
-          return resolveInlineToken(token);
+/** Whitespace the parser collapses or trims: any ASCII whitespace but a single space. */
+const COLLAPSIBLE_WHITESPACE = /[\t\n\r\f\v]| {2,}/;
 
-        case "strong":
-          return resolveInlineToken(token);
+/** Escapes applied to text anywhere outside code, in order. */
+const TEXT_ESCAPES: [RegExp, string][] = [
+  [/[\\*_`~\[|<]/g, "\\$&"],
+  [/&(?=[A-Za-z][A-Za-z0-9]*;|#[0-9]+;|#[xX][0-9A-Fa-f]+;)/g, "\\&"],
+  [/\b(https?|ftp):(?=\/\/)/gi, "$1\\:"],
+  [/\b(www)\.(?=[A-Za-z0-9-])/gi, "$1\\."],
+  [/(?<=[A-Za-z0-9._+-])@(?=[A-Za-z0-9_-])/g, "\\@"],
+];
 
-        case "del":
-          return resolveInlineToken(token);
+/** Escapes for a line's first text: block openers (`#`, `-`, `>`, `1.` …) followed by a space, tab or the end. */
+const LINE_START_ESCAPES: [RegExp, string][] = [
+  [/^([#\-+=])(?=\1*(?:[ \t]|$))/, "\\$1"],
+  [/^>/, "\\>"],
+  [/^(\d{1,9})([.)])(?=[ \t]|$)/, "$1\\$2"],
+];
 
-        case "link":
-          return [
-            {
-              type: "text",
-              text: getSafeText(token),
-              marks: getMarks(token),
-            },
-          ];
+/** Wraps a text node in `<adf>`. */
+const inlineAdf = (node: AdfNode): string => `<adf>${adfJson(node)}</adf>`;
 
-        case "codespan":
-          return [
-            {
-              type: "text",
-              text: getSafeText(token),
-              marks: getMarks(token),
-            },
-          ];
+/**
+ * True when a node can't be written as Markdown, judged from the node, its
+ * marks and its neighbours.
+ */
+function needsInlineAdf(
+  node: AdfNode,
+  prev: AdfNode | undefined,
+  next: AdfNode | undefined,
+): boolean {
+  if (hasDisallowedAttrs(node)) return true;
+  if (node.type === "hardBreak") {
+    // A break at either edge is dropped; two in a row make a blank line.
+    return !prev || !next || next.type === "hardBreak";
+  }
+  if (node.type !== "text") return true;
+  const text = node.text ?? "";
+  const marks = node.marks ?? [];
+  const types = marks.map((m) => m.type);
+  const link = marks.find((m) => m.type === "link");
 
-        case "escape":
-          return [
-            {
-              type: "text",
-              text: token.text,
-            },
-          ];
+  if (text === "") return true;
+  if (types.some((t) => !MARKDOWN_MARKS.has(t))) return true;
+  if (new Set(types).size !== types.length) return true;
+  if (marks.some(hasDisallowedAttrs)) return true;
+  if (link && types[0] !== "link") return true;
+  if (link && /[<>\\\n]/.test(link.attrs!.href as string)) return true;
+  if (types.includes("code") && types.some((t) => t !== "code" && t !== "link"))
+    return true;
+  if (types.includes("code") && (/`/.test(text) || /^ | $/.test(text)))
+    return true;
 
-        case "br":
-          return [{ type: "hardBreak" }];
+  if (prev?.type === "text" && sameMarks(prev.marks, node.marks)) return true;
 
-        case "adf_inline":
-          return resolveInlineToken(token);
+  if (COLLAPSIBLE_WHITESPACE.test(text)) return true;
+  const lineStart = !prev || prev.type === "hardBreak";
+  const lineEnd = !next || next.type === "hardBreak";
+  if (lineStart && /^\s/.test(text)) return true;
+  if (lineEnd && /\s$/.test(text)) return true;
+  if (
+    types.some((t) => t === "strong" || t === "em" || t === "strike") &&
+    /^\s|\s$/.test(text)
+  )
+    return true;
+  return false;
+}
 
-        default:
-          return [];
+/** Writes `text` with its marks as Markdown, outermost mark first. */
+function markedText(
+  node: AdfNode,
+  lineStart: boolean,
+  inTable: boolean,
+): string {
+  const marks = node.marks ?? [];
+  let text = node.text ?? "";
+  if (marks.some((m) => m.type === "code")) {
+    text = `\`${inTable ? text.replace(/\|/g, "\\|") : text}\``;
+  } else {
+    for (const [pattern, replacement] of TEXT_ESCAPES) {
+      text = text.replace(pattern, replacement);
+    }
+    if (marks.some((m) => m.type === "link")) text = text.replace(/\]/g, "\\]");
+    if (lineStart && marks.length === 0) {
+      for (const [pattern, replacement] of LINE_START_ESCAPES) {
+        text = text.replace(pattern, replacement);
       }
-    })
-    .filter((node) => {
-      if (node.type === "text" && !node.text) {
-        return false;
-      }
+    }
+  }
+  for (let i = marks.length - 1; i >= 0; i--) {
+    const mark = marks[i]!;
+    if (mark.type === "strike") text = `~~${text}~~`;
+    if (mark.type === "em") {
+      const delimiter = marks[i - 1]?.type === "strong" ? "_" : "*";
+      text = `${delimiter}${text}${delimiter}`;
+    }
+    if (mark.type === "strong") text = `**${text}**`;
+    if (mark.type === "link") {
+      const href = mark.attrs!.href as string;
+      const target =
+        /[ ()]/.test(href) || (inTable && href.includes("|"))
+          ? `<${href}>`
+          : href;
+      text = `[${text}](${inTable ? target.replace(/\|/g, "\\|") : target})`;
+    }
+  }
+  return text;
+}
 
-      return true;
-    });
+/** Punctuation or symbol, per CommonMark's flanking rules. */
+const isPunctuation = (ch: string): boolean => /[\p{P}\p{S}]/u.test(ch);
+
+/**
+ * True when an emphasis span (`**`, `*`, `_`, `~~`) written beside `before` and
+ * `after` would fail to open or close: punctuation just inside a delimiter needs
+ * whitespace or punctuation just outside it.
+ */
+function delimitersBreak(
+  piece: string,
+  before: string,
+  after: string,
+): boolean {
+  const open = piece.match(/^(\*+|_+|~+)/)?.[1];
+  if (!open) return false;
+  const close = piece.match(/(\*+|_+|~+)$/)?.[1] ?? "";
+  const first = piece[open.length] ?? "";
+  const last = piece[piece.length - close.length - 1] ?? "";
+  const loose = (ch: string) => ch === "" || /\s/.test(ch) || isPunctuation(ch);
+  if (before && before.slice(-1) === open[0]) return true;
+  if (after && after[0] === close[0]) return true;
+  if (isPunctuation(first) && !loose(before.slice(-1))) return true;
+  if (isPunctuation(last) && !loose(after.slice(0, 1))) return true;
+  return false;
 }
 
 /**
- * Converts an array of inline ADF nodes to a Markdown string, applying
- * marks inside-out.
+ * Converts an array of inline ADF nodes to a Markdown string. Each node is
+ * written as Markdown only when it reads back unchanged; otherwise as inline
+ * `<adf>`. The decision uses the node, its marks and its neighbours: the
+ * serialiser never parses its own output.
  */
-function inlineNodesToMarkdown(nodes?: AdfNode[]): string {
+function inlineNodesToMarkdown(nodes?: AdfNode[], inTable = false): string {
   if (!nodes) return "";
-  return nodes
-    .map((node) => {
-      if (node.type === "hardBreak") return "  \n";
-      if (node.type !== "text") {
-        // Unknown inline node — fall back to <adf> passthrough
-        return `<adf>${JSON.stringify(node)}</adf>`;
-      }
-      let text = node.text ?? "";
-      const marks = node.marks ?? [];
-      const hasCode = marks.some((m) => m.type === "code");
-      const hasStrike = marks.some((m) => m.type === "strike");
-      const hasEm = marks.some((m) => m.type === "em");
-      const hasStrong = marks.some((m) => m.type === "strong");
-      const linkMark = marks.find((m) => m.type === "link");
-      // Escape Markdown-special characters so they survive a round-trip
-      // through markdownToAdf without being interpreted as formatting.
-      // We always escape the raw text content, whether or not marks are
-      // present — a marked node like bold "*bold*" must escape the inner
-      // asterisks to avoid them being interpreted as italic delimiters when
-      // the bold wrapping is applied.
-      // Trade-off: the emitted Markdown may not exactly match any original
-      // Markdown source (e.g. bold+italic "text" always emits ***text***
-      // regardless of which delimiter pair was used originally), but it
-      // guarantees a lossless ADF → MD → ADF round-trip, which is the
-      // contract we care about.
-      if (marks.length === 0) {
-        text = text.replace(/[\\*_`~\[]/g, "\\$&");
-      } else {
-        // Inside a mark, only escape * and _ — these are the characters that
-        // can form unintended emphasis delimiters when the mark wrapper is
-        // applied. Other special characters (`, ~, \, [) are already safely
-        // contained within the outer mark delimiters.
-        text = text.replace(/[*_]/g, "\\$&");
-      }
-      // Apply marks inside-out: code → strike → em → strong → link.
-      if (hasCode) text = `\`${text}\``;
-      if (hasStrike) text = `~~${text}~~`;
-      if (hasEm) text = `*${text}*`;
-      if (hasStrong) text = `**${text}**`;
-      if (linkMark) text = `[${text}](${linkMark.attrs?.href ?? ""})`;
-      return text;
-    })
-    .join("");
+  const pieces = nodes.map((node, i) => {
+    const prev = nodes[i - 1];
+    if (needsInlineAdf(node, prev, nodes[i + 1])) return inlineAdf(node);
+    if (node.type === "hardBreak") return "  \n";
+    return markedText(node, !prev || prev.type === "hardBreak", inTable);
+  });
+  // Emphasis delimiters depend on the characters either side, so check each
+  // span against its neighbours' final text. Swapping a span for `<adf>` puts
+  // punctuation beside its neighbours, which never breaks them.
+  for (let i = 0; i < pieces.length; i++) {
+    const before = pieces[i - 1] ?? "";
+    const after = pieces[i + 1] ?? "";
+    if (delimitersBreak(pieces[i]!, before, after))
+      pieces[i] = inlineAdf(nodes[i]!);
+  }
+  // `!` before a link would turn it into an image.
+  for (let i = 1; i < pieces.length; i++) {
+    // Only an even run of backslashes leaves the `!` unescaped.
+    if (
+      pieces[i]!.startsWith("[") &&
+      /(?:^|[^\\])(?:\\\\)*!$/.test(pieces[i - 1]!)
+    ) {
+      pieces[i - 1] = `${pieces[i - 1]!.slice(0, -1)}\\!`;
+    }
+  }
+  return pieces.join("");
+}
+
+/** A node written as block `<adf>`. */
+const blockAdf = (node: AdfNode): string => `<adf>\n${adfJson(node)}\n</adf>`;
+
+const ADF_OPEN = "<adf>";
+
+const LIST_TYPES = new Set(["bulletList", "orderedList"]);
+
+/**
+ * The attributes the serialiser writes as Markdown, per node or mark type,
+ * with a check for each allowed value. Types not listed allow none.
+ */
+const MARKDOWN_ATTRS: Record<
+  string,
+  Record<string, (value: unknown) => boolean>
+> = {
+  codeBlock: {
+    language: (v) => typeof v === "string" && /^[^\s`]+$/.test(v),
+  },
+  heading: {
+    level: (v) =>
+      Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 6,
+  },
+  link: { href: (v) => typeof v === "string" },
+  orderedList: { order: (v) => Number.isInteger(v) && (v as number) >= 0 },
+  panel: {
+    panelType: (v) =>
+      typeof v === "string" && Object.hasOwn(PANEL_ALERT_MARKERS, v),
+  },
+};
+
+/** Attributes a node or mark needs before it can be written as Markdown. */
+const REQUIRED_ATTRS: Record<string, string[]> = {
+  heading: ["level"],
+  link: ["href"],
+};
+
+/**
+ * True when a node or mark has an attribute Markdown can't hold: any key
+ * besides `localId` (which the comparison rule ignores) that isn't in
+ * `MARKDOWN_ATTRS` for its type, or whose value fails that check. Also true
+ * when a key in `REQUIRED_ATTRS` is missing.
+ */
+function hasDisallowedAttrs(item: AdfNode | AdfMark): boolean {
+  const attrs = item.attrs ?? {};
+  const required = Object.hasOwn(REQUIRED_ATTRS, item.type)
+    ? REQUIRED_ATTRS[item.type]!
+    : [];
+  if (required.some((key) => !Object.hasOwn(attrs, key))) return true;
+  const allowed = Object.hasOwn(MARKDOWN_ATTRS, item.type)
+    ? MARKDOWN_ATTRS[item.type]!
+    : {};
+  return Object.entries(attrs).some(
+    ([key, value]) =>
+      key !== "localId" &&
+      !(Object.hasOwn(allowed, key) && allowed[key]!(value)),
+  );
+}
+
+/** True when a paragraph is non-empty and carries no marks or attributes of its own. */
+function isPlainParagraph(node: AdfNode): boolean {
+  return (
+    node.type === "paragraph" &&
+    !node.marks?.length &&
+    !hasDisallowedAttrs(node) &&
+    (node.content?.length ?? 0) > 0
+  );
 }
 
 /**
- * Renders a listItem node with the given indent and prefix (e.g. "- " or "1. ").
+ * True when a list reads back as the same list from Markdown: every item is
+ * one plain paragraph followed by plain lists, and no two lists of the same
+ * type sit side by side inside an item (they would merge into one).
  */
+function isPlainList(node: AdfNode): boolean {
+  if (node.marks?.length) return false;
+  if (hasDisallowedAttrs(node)) return false;
+  return (node.content ?? []).every((item) => {
+    const [first, ...rest] = item.content ?? [];
+    if (
+      item.type !== "listItem" ||
+      item.marks?.length ||
+      hasDisallowedAttrs(item) ||
+      !first ||
+      !isPlainParagraph(first)
+    )
+      return false;
+    return rest.every(
+      (child, i) =>
+        LIST_TYPES.has(child.type) &&
+        isPlainList(child) &&
+        (i === 0 ? true : rest[i - 1]!.type !== child.type),
+    );
+  });
+}
+
+/** Renders a listItem of a plain list with the given indent and prefix (e.g. "- " or "1. "). */
 function listItemToMarkdown(
   item: AdfNode,
   indent: number,
@@ -752,114 +966,120 @@ function listItemToMarkdown(
   for (const child of item.content ?? []) {
     if (child.type === "paragraph") {
       lines.push(`${pad}${prefix}${inlineNodesToMarkdown(child.content)}`);
-    } else if (
-      child.type === "bulletList" ||
-      child.type === "orderedList" ||
-      child.type === "taskList"
-    ) {
+    } else {
       lines.push(blockNodeToMarkdown(child, indent + prefix.length));
     }
   }
   return lines.join("\n");
 }
 
+/** True when a code block holds one text node and no attributes other than a Markdown-safe language. */
+function isPlainCodeBlock(node: AdfNode): boolean {
+  if (node.marks?.length || node.content?.length !== 1) return false;
+  const text = node.content[0]!;
+  if (
+    text.type !== "text" ||
+    typeof text.text !== "string" ||
+    text.marks?.length
+  )
+    return false;
+  return !hasDisallowedAttrs(node);
+}
+
 /**
- * Renders a taskItem node with the appropriate checkbox prefix.
+ * True when a table reads back as the same table from a GFM table: no
+ * attributes anywhere, a header row then body rows of equal width, and
+ * cells that each hold one plain paragraph without a line break.
  */
-function taskItemToMarkdown(item: AdfNode, indent: number): string {
-  const pad = " ".repeat(indent);
-  const checked = item.attrs?.state === "DONE";
-  const checkbox = checked ? "- [x] " : "- [ ] ";
-  const lines: string[] = [];
-  // taskItem content is inline nodes directly (no paragraph wrapper)
-  const inlineContent = (item.content ?? []).filter(
-    (c) => c.type === "text" || c.type === "hardBreak",
+function isPlainTable(node: AdfNode): boolean {
+  if (hasDisallowedAttrs(node) || node.marks?.length) return false;
+  const rows = node.content ?? [];
+  const width = rows[0]?.content?.length ?? 0;
+  if (rows.length === 0 || width === 0) return false;
+  return rows.every((row, r) => {
+    if (row.type !== "tableRow" || hasDisallowedAttrs(row)) return false;
+    const cells = row.content ?? [];
+    return (
+      cells.length === width &&
+      cells.every((cell) => {
+        if (cell.type !== (r === 0 ? "tableHeader" : "tableCell")) return false;
+        if (hasDisallowedAttrs(cell)) return false;
+        const [only] = cell.content ?? [];
+        return (
+          cell.content?.length === 1 &&
+          isPlainParagraph(only!) &&
+          !only!.content!.some((n) => n.type === "hardBreak")
+        );
+      })
+    );
+  });
+}
+
+/**
+ * Whether block `i` is a list of the same type as the block before it.
+ * Back-to-back lists of one type would read back as a single list.
+ */
+function mergesWithPrevious(nodes: AdfNode[], i: number): boolean {
+  const prev = nodes[i - 1];
+  return (
+    !!prev && LIST_TYPES.has(nodes[i]!.type) && prev.type === nodes[i]!.type
   );
-  const nestedLists = (item.content ?? []).filter(
-    (c) =>
-      c.type === "bulletList" ||
-      c.type === "orderedList" ||
-      c.type === "taskList",
-  );
-  lines.push(`${pad}${checkbox}${inlineNodesToMarkdown(inlineContent)}`);
-  for (const nested of nestedLists) {
-    lines.push(blockNodeToMarkdown(nested, indent + 2));
-  }
-  return lines.join("\n");
 }
 
 /**
  * Converts an array of block ADF nodes to Markdown, joining blocks with a
  * blank line.
  */
-function blockNodesToMarkdown(nodes: AdfNode[], indent = 0): string {
+function blockNodesToMarkdown(
+  nodes: AdfNode[],
+  indent = 0,
+  topLevel = false,
+): string {
   return nodes
-    .map((node) => blockNodeToMarkdown(node, indent))
+    .map((node, i) =>
+      mergesWithPrevious(nodes, i)
+        ? blockAdf(node)
+        : blockNodeToMarkdown(node, indent, topLevel),
+    )
     .filter((s) => s !== "")
     .join("\n\n");
-}
-
-/**
- * Renders the content of a table cell to a Markdown-safe inline string.
- *
- * Rules (in order):
- * - Empty content → single space (GFM requires non-empty cells)
- * - Single paragraph → inline content via inlineNodesToMarkdown (simple, lossless)
- * - Multiple paragraphs only → <adf>[{p1},{p2},...}</adf> (array form preserves boundaries)
- * - mediaSingle → ![alt](url) inline
- * - Mix of paragraphs + block nodes → paragraphs rendered inline, block nodes as <adf>{node}</adf>
- * - Single non-paragraph block node → <adf>{node}</adf>
- *
- * Block nodes in cells are handled naively — a heading node becomes <adf>{"type":"heading",...}</adf>
- * even though it could theoretically be rendered as "## text". Smarter handling is deferred.
- */
-function cellContentToMarkdown(cellContent: AdfNode[]): string {
-  if (cellContent.length === 0) return " ";
-
-  // Simple case: single paragraph — render inline content directly.
-  if (cellContent.length === 1 && cellContent[0]!.type === "paragraph") {
-    return inlineNodesToMarkdown(cellContent[0]!.content) || " ";
-  }
-
-  // Multiple-paragraphs-only case: wrap all as a single array <adf> tag to
-  // preserve paragraph boundaries (joining inline would lose them).
-  if (cellContent.every((node) => node.type === "paragraph")) {
-    return `<adf>${JSON.stringify(cellContent)}</adf>`;
-  }
-
-  // Complex case: mix of paragraphs, mediaSingle, and/or block nodes.
-  const parts = cellContent.map((node) => {
-    if (node.type === "paragraph") {
-      return inlineNodesToMarkdown(node.content);
-    }
-    if (node.type === "mediaSingle") {
-      // Render the image inline so it survives the cell's single-line constraint.
-      const media = (node.content ?? []).find((c) => c.type === "media");
-      if (media) {
-        return `![${media.attrs?.alt ?? ""}](${media.attrs?.url ?? ""})`;
-      }
-      return "";
-    }
-    // Block-level node that can't be inlined — emit as inline <adf> tag.
-    // Table cells are an inline context, so the inline form is correct here.
-    return `<adf>${JSON.stringify(node)}</adf>`;
-  });
-
-  return parts.filter(Boolean).join(" ") || " ";
 }
 
 /**
  * Converts a single block ADF node to a Markdown string. Unknown node types
  * fall back to an <adf> passthrough block.
  */
-function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
+function blockNodeToMarkdown(
+  node: AdfNode,
+  indent = 0,
+  topLevel = false,
+): string {
+  if (node.marks?.length || hasDisallowedAttrs(node)) return blockAdf(node);
   switch (node.type) {
+    case "panel": {
+      const panelType = node.attrs?.panelType;
+      const marker = Object.hasOwn(PANEL_ALERT_MARKERS, panelType)
+        ? PANEL_ALERT_MARKERS[panelType]
+        : undefined;
+      const content = node.content ?? [];
+      if (!topLevel || !marker) return blockAdf(node);
+      // Content that needs <adf> would not read back inside the alert.
+      const inner = blockNodesToMarkdown(content);
+      if (content.length === 0 || inner.includes(ADF_OPEN))
+        return blockAdf(node);
+      const quoted = inner
+        .split("\n")
+        .map((line) => (line ? `> ${line}` : ">"));
+      return [`> [!${marker}]`, ">", ...quoted].join("\n");
+    }
+
     case "heading": {
-      const level = node.attrs?.level ?? 1;
+      const level = node.attrs!.level as number;
       return `${"#".repeat(level)} ${inlineNodesToMarkdown(node.content)}`;
     }
 
     case "paragraph": {
+      if (!node.content?.length) return blockAdf(node);
       const text = inlineNodesToMarkdown(node.content);
       // A paragraph whose rendered text starts with "# " (one or more hashes
       // followed by a space) would be re-parsed as a heading on round-trip.
@@ -876,23 +1096,21 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
     }
 
     case "bulletList":
+      if (!isPlainList(node)) return blockAdf(node);
       return (node.content ?? [])
         .map((item) => listItemToMarkdown(item, indent, "- "))
         .join("\n");
 
     case "orderedList": {
+      if (!isPlainList(node)) return blockAdf(node);
       const start = node.attrs?.order ?? 1;
       return (node.content ?? [])
         .map((item, i) => listItemToMarkdown(item, indent, `${start + i}. `))
         .join("\n");
     }
 
-    case "taskList":
-      return (node.content ?? [])
-        .map((item) => taskItemToMarkdown(item, indent))
-        .join("\n");
-
     case "codeBlock": {
+      if (!isPlainCodeBlock(node)) return blockAdf(node);
       // Atlassian does not support nested code block macros, so an extended
       // fence will not arise from Confluence content in practice. This is a
       // defensive measure for content created outside Confluence.
@@ -900,23 +1118,25 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
       // MD→ADF direction cannot mirror this behavior.
       //
       // Per the CommonMark spec (and marked's implementation), only a line
-      // consisting entirely of backticks can close a fenced code block — a
-      // backtick sequence embedded mid-line is safe and does not need to be
-      // accounted for here.
+      // holding nothing but backticks (up to three spaces of indent and
+      // trailing spaces or tabs) can close a fenced code block. A backtick
+      // sequence embedded mid-line is safe and does not need to be accounted
+      // for here.
       const text = node.content?.[0]?.text ?? "";
       const longestBacktickLine = (
-        text.match(/^`+$/gm) ?? ([] as string[])
-      ).reduce((max: number, s: string) => Math.max(max, s.length), 0);
+        text.match(/^ {0,3}(`+)[ \t]*$/gm) ?? ([] as string[])
+      ).reduce((max: number, s: string) => {
+        const run = s.match(/`+/)?.[0].length ?? 0;
+        return Math.max(max, run);
+      }, 0);
       const fenceLength = Math.max(3, longestBacktickLine + 1);
       const fence = "`".repeat(fenceLength);
-      const lang =
-        node.attrs?.language && node.attrs.language !== "text"
-          ? node.attrs.language
-          : "";
+      const lang = node.attrs?.language ?? "";
       return `${fence}${lang}\n${text}\n${fence}`;
     }
 
     case "table": {
+      if (!isPlainTable(node)) return blockAdf(node);
       const rows = node.content ?? [];
       const output: string[] = [];
       let separatorEmitted = false;
@@ -925,7 +1145,7 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
         const isHeaderRow =
           cells.length > 0 && cells[0]?.type === "tableHeader";
         const cellTexts = cells.map((cell) =>
-          cellContentToMarkdown(cell.content ?? []),
+          inlineNodesToMarkdown(cell.content?.[0]?.content, true),
         );
         output.push(`| ${cellTexts.join(" | ")} |`);
         if (isHeaderRow && !separatorEmitted) {
@@ -936,22 +1156,33 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
       return output.join("\n");
     }
 
-    case "mediaSingle": {
-      const media = (node.content ?? []).find((c) => c.type === "media");
-      if (!media) return "";
-      return blockNodeToMarkdown(media, indent);
-    }
-
-    case "media":
-      return `![${node.attrs?.alt ?? ""}](${node.attrs?.url ?? ""})`;
-
     case "rule":
       return "---";
 
     default:
-      return `<adf>\n${JSON.stringify(node)}\n</adf>`;
+      return blockAdf(node);
   }
 }
+
+/** Options for `adfToMarkdown`. */
+export type AdfToMarkdownOptions = {
+  /** Receives each safety-net warning. Defaults to `console.warn`. Pass `() => {}` to silence. */
+  onWarning?: (warning: SafetyNetWarning) => void;
+};
+
+/** A warning raised when the safety net, or a serialiser failure, rewrites a block as `<adf>`. */
+export type SafetyNetWarning = {
+  /** True when the block count changed, so the culprit may be the block before `index`. */
+  alsoCheckPrevious: boolean;
+  /** The block's attribute keys (not values). */
+  attrKeys: string[];
+  /** Top-level block index, or -1 when the safety-net parse failed. */
+  index: number;
+  /** Human-readable message, including how to report the bug. */
+  message: string;
+  /** The block's node type, or `undefined` if it has none. */
+  nodeType: string | undefined;
+};
 
 /**
  * Converts an Atlassian Document Format (ADF) document or node array to
@@ -960,8 +1191,240 @@ function blockNodeToMarkdown(node: AdfNode, indent = 0): string {
  * Never throws. Input is assumed to be trusted Atlassian API output. Unknown
  * node types are serialized as <adf> passthrough blocks so they survive the
  * round-trip losslessly. Missing or malformed fields fall back to safe defaults.
+ *
+ * The output is parsed once, and each block that doesn't render the same as
+ * its source is rewritten as `<adf>`. One check is enough because top-level
+ * blocks, joined by a blank line, can't change how a neighbour parses:
+ * 1. Lists: a following list of the same type is written as `<adf>`
+ *    (`mergesWithPrevious`), and text starting a line with whitespace becomes
+ *    inline `<adf>` (`needsInlineAdf`), so no block joins a list item.
+ * 2. Link reference definitions: text escapes `[` (`TEXT_ESCAPES`).
+ * 3. HTML blocks: text escapes `<` (`TEXT_ESCAPES`) and `adfJson` writes it
+ *    as `\u003c`, so no HTML block that runs across blank lines can open.
+ * 4. Fenced code: the fence is longer than any line that could close it
+ *    (`codeBlock` case), and `isPlainCodeBlock` rejects unsafe languages.
+ * 5. Block `<adf>`: its JSON is one line, so it ends at the next blank line,
+ *    and a list or quote before it can't absorb it.
+ * `test/self-contained.test.ts` checks this on random documents.
  */
-export function adfToMarkdown(adf: AdfDocument | AdfNode[]): string {
-  const nodes = Array.isArray(adf) ? adf : (adf.content ?? []);
-  return blockNodesToMarkdown(nodes);
+export function adfToMarkdown(
+  adf: AdfDocument | AdfNode[],
+  options?: AdfToMarkdownOptions,
+): string {
+  let nodes: AdfNode[];
+  try {
+    const content = Array.isArray(adf) ? adf : adf?.content;
+    nodes = Array.isArray(content) ? content : [];
+  } catch {
+    return "";
+  }
+  const warn = (build: () => SafetyNetWarning): void => {
+    try {
+      (options?.onWarning ?? defaultOnWarning)(build());
+    } catch {
+      // A failing handler must not break the conversion.
+    }
+  };
+  const invalid = new Set<number>();
+  nodes.forEach((node, i) => {
+    if (!isValidBlock(node)) invalid.add(i);
+  });
+  const results = nodes.map((_, i) =>
+    invalid.has(i)
+      ? { text: safeBlockAdf(nodes[i]!), threw: false }
+      : serialiseTopLevelBlock(nodes, i),
+  );
+  const blocks = results.map((r) => r.text);
+  results.forEach((r, i) => {
+    if (invalid.has(i)) warn(() => invalidBlockWarning(nodes, i));
+    else if (r.threw) warn(() => blockWarning(nodes, i, "threw", false));
+  });
+  const { indices, countMismatch, parseThrew } = differingBlocks(
+    nodes,
+    blocks,
+    invalid,
+  );
+  if (parseThrew) warn(parseFailureWarning);
+  indices.forEach((i, n) => {
+    blocks[i] = safeBlockAdf(nodes[i]!);
+    if (parseThrew) return;
+    if (countMismatch) {
+      if (n === 0) warn(() => blockWarning(nodes, i, "mismatch", i > 0));
+    } else warn(() => blockWarning(nodes, i, "mismatch", false));
+  });
+  return blocks.filter((s) => s !== "").join("\n\n");
 }
+
+/** Where bug reports about safety-net warnings go. */
+const ISSUES_URL = "https://meridianenergy.atlassian.net/browse/RPCA";
+
+const REPORT_SENTENCE = `Please report it in Jira project RPCA (${ISSUES_URL}) with a minimal ADF sample, with any sensitive text removed.`;
+
+/** Writes a warning's message to `console.warn`. */
+function defaultOnWarning(warning: SafetyNetWarning): void {
+  console.warn(warning.message);
+}
+
+/** Builds the warning for a block the serialiser threw on or the net rewrote. No page content is included. */
+function blockWarning(
+  nodes: AdfNode[],
+  index: number,
+  reason: "mismatch" | "threw",
+  alsoCheckPrevious: boolean,
+): SafetyNetWarning {
+  const block: unknown = nodes[index];
+  const nodeType = readNodeType(block);
+  const attrKeys = readAttrKeys(block);
+  const subject = `block ${index} (${nodeType ?? "(unknown)"})${
+    alsoCheckPrevious ? ", or the block before it," : ""
+  }`;
+  const problem =
+    reason === "threw"
+      ? "couldn't be converted to Markdown"
+      : "didn't round-trip as Markdown";
+  const message =
+    `marklassian: ${subject} ${problem}, so it was written as <adf>. ` +
+    "The output is still lossless, but this is a bug in marklassian. " +
+    `To reproduce, convert \`content[${index}]\` of the input on its own, then trim it to the smallest part that still warns. ` +
+    REPORT_SENTENCE;
+  return { alsoCheckPrevious, attrKeys, index, message, nodeType };
+}
+
+/** True when a block is an object with a string `type`. */
+function isValidBlock(node: unknown): boolean {
+  try {
+    return (
+      node !== null &&
+      typeof node === "object" &&
+      typeof (node as { type?: unknown }).type === "string"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Reads a block's type only when it looks like a node type name, so warnings can't carry page content. */
+function readNodeType(block: unknown): string | undefined {
+  try {
+    if (block === null || typeof block !== "object") return undefined;
+    const type = (block as { type?: unknown }).type;
+    return typeof type === "string" && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(type)
+      ? type
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Reads a block's attribute keys defensively. */
+function readAttrKeys(block: unknown): string[] {
+  try {
+    if (block === null || typeof block !== "object") return [];
+    const attrs = (block as { attrs?: unknown }).attrs;
+    return attrs !== null && typeof attrs === "object"
+      ? Object.keys(attrs)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Builds the warning for a block that isn't valid ADF. This isn't a library bug, so it doesn't ask for a report. */
+function invalidBlockWarning(
+  nodes: AdfNode[],
+  index: number,
+): SafetyNetWarning {
+  return {
+    alsoCheckPrevious: false,
+    attrKeys: readAttrKeys(nodes[index]),
+    index,
+    message: `marklassian: block ${index} is not valid ADF (it has no node type), so it was written as <adf> unchanged. markdownToAdf will reject it until the source document is fixed.`,
+    nodeType: undefined,
+  };
+}
+
+/** Builds the warning for a safety-net parse that threw. */
+function parseFailureWarning(): SafetyNetWarning {
+  return {
+    alsoCheckPrevious: false,
+    attrKeys: [],
+    index: -1,
+    message: `marklassian: the safety-net parse failed, so every block was written as <adf>. ${REPORT_SENTENCE}`,
+    nodeType: undefined,
+  };
+}
+
+/** Writes a block as `<adf>`, or as an empty string if it can't be serialised. */
+function safeBlockAdf(node: AdfNode): string {
+  try {
+    return blockAdf(node);
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Serialises top-level block `i`, as `blockNodesToMarkdown` would. A block
+ * whose serialiser throws is written as `<adf>`, and `threw` is set.
+ */
+function serialiseTopLevelBlock(
+  nodes: AdfNode[],
+  i: number,
+): { text: string; threw: boolean } {
+  try {
+    const node = nodes[i]!;
+    if (mergesWithPrevious(nodes, i))
+      return { text: blockAdf(node), threw: false };
+    return { text: blockNodeToMarkdown(node, 0, true), threw: false };
+  } catch {
+    return { text: safeBlockAdf(nodes[i]!), threw: true };
+  }
+}
+
+/**
+ * Parses the joined Markdown once and returns the indices of top-level blocks
+ * that don't render the same as the source. Blocks written as `""` produce no
+ * output, so only the others are compared, in order. If the block count
+ * differs, which the argument above `adfToMarkdown` rules out, every block
+ * from the first mismatch to the end differs, and `countMismatch` is set. If
+ * the parse throws, every block differs, and `parseThrew` is set.
+ */
+function differingBlocks(
+  nodes: AdfNode[],
+  blocks: string[],
+  invalid: ReadonlySet<number> = new Set(),
+): { indices: number[]; countMismatch: boolean; parseThrew: boolean } {
+  const kept = nodes
+    .map((_, i) => i)
+    .filter((i) => blocks[i] !== "" && !invalid.has(i));
+  let parsed: AdfNode[];
+  try {
+    parsed = markdownToAdf(kept.map((i) => blocks[i]).join("\n\n")).content;
+  } catch {
+    return { countMismatch: false, indices: kept, parseThrew: true };
+  }
+  const differs = (k: number): boolean => {
+    try {
+      return !rendersSame([parsed[k]!], [nodes[kept[k]!]!]);
+    } catch {
+      return true;
+    }
+  };
+  const positions = kept.map((_, k) => k);
+  if (parsed.length === kept.length)
+    return {
+      countMismatch: false,
+      indices: positions.filter(differs).map((k) => kept[k]!),
+      parseThrew: false,
+    };
+  const compared = positions.slice(0, Math.min(parsed.length, kept.length));
+  const first = compared.find(differs) ?? compared.length;
+  // Extra parsed blocks with every pair matching: the last block made them.
+  return {
+    countMismatch: true,
+    indices: kept.slice(Math.min(first, kept.length - 1)),
+    parseThrew: false,
+  };
+}
+
+export { normaliseForComparison, rendersSame } from "./compare.js";

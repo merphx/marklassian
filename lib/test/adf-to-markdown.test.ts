@@ -1,6 +1,11 @@
 import anyTest, { type TestFn } from "ava";
 import { adfToMarkdown, markdownToAdf } from "../index";
-import { normalizeAdfForTesting } from "./test-helpers.js";
+import {
+  assertIncludes,
+  assertRendersSame,
+  assertStartsWith,
+  normalizeAdfForTesting,
+} from "./test-helpers.js";
 
 // Round-trip fixture imports (used in Section 2)
 import basicsAdf from "./fixtures/basics.json" with { type: "json" };
@@ -65,13 +70,17 @@ test("heading level 3", (t) => {
   t.is(result, "### Hello");
 });
 
-test("heading missing attrs defaults to level 1", (t) => {
-  const result = adfToMarkdown({
+test("heading missing attrs is preserved as block <adf>", (t) => {
+  const doc = {
     version: 1,
     type: "doc",
     content: [{ type: "heading", content: [{ type: "text", text: "Hello" }] }],
+  };
+  const result = adfToMarkdown(doc as any, {
+    onWarning: (w) => t.fail(w.message),
   });
-  t.is(result, "# Hello");
+  assertStartsWith(t, result, "<adf>\n");
+  assertRendersSame(t, markdownToAdf(result), doc as any, result);
 });
 
 test("paragraph", (t) => {
@@ -180,7 +189,7 @@ test("bold italic combined", (t) => {
       },
     ],
   });
-  t.is(result, "***text***");
+  t.is(result, "**_text_**");
 });
 
 test("bold link", (t) => {
@@ -195,8 +204,8 @@ test("bold link", (t) => {
             type: "text",
             text: "text",
             marks: [
-              { type: "strong" },
               { type: "link", attrs: { href: "https://example.com" } },
+              { type: "strong" },
             ],
           },
         ],
@@ -218,8 +227,8 @@ test("italic link", (t) => {
             type: "text",
             text: "text",
             marks: [
-              { type: "em" },
               { type: "link", attrs: { href: "https://example.com" } },
+              { type: "em" },
             ],
           },
         ],
@@ -437,7 +446,7 @@ test("nested bullet list", (t) => {
 });
 
 test("task list unchecked", (t) => {
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -453,12 +462,14 @@ test("task list unchecked", (t) => {
         ],
       },
     ],
-  });
-  t.is(result, "- [ ] Task");
+  } as any;
+  const result = adfToMarkdown(doc);
+  assertIncludes(t, result, "<adf>");
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 test("task list checked", (t) => {
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -474,8 +485,10 @@ test("task list checked", (t) => {
         ],
       },
     ],
-  });
-  t.is(result, "- [x] Task");
+  } as any;
+  const result = adfToMarkdown(doc);
+  assertIncludes(t, result, "<adf>");
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 test("code block", (t) => {
@@ -493,7 +506,7 @@ test("code block", (t) => {
   t.is(result, "```typescript\ncode\n```");
 });
 
-test("code block language text omitted", (t) => {
+test("code block language text kept", (t) => {
   const result = adfToMarkdown({
     version: 1,
     type: "doc",
@@ -505,7 +518,7 @@ test("code block language text omitted", (t) => {
       },
     ],
   });
-  t.is(result, "```\ncode\n```");
+  t.is(result, "```text\ncode\n```");
 });
 
 test("code block with backtick-only line in content uses longer fence", (t) => {
@@ -579,7 +592,7 @@ test("table", (t) => {
 });
 
 test("mediaSingle", (t) => {
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -598,8 +611,10 @@ test("mediaSingle", (t) => {
         ],
       },
     ],
-  });
-  t.is(result, "![alt text](https://example.com/img.png)");
+  } as any;
+  const result = adfToMarkdown(doc);
+  assertIncludes(t, result, "<adf>");
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 test("rule", (t) => {
@@ -743,15 +758,17 @@ test("accepts AdfNode array directly", (t) => {
   t.is(result, "Hello");
 });
 
-test("mediaSingle with no media child returns empty string", (t) => {
-  const result = adfToMarkdown({
+test("mediaSingle with no media child is block adf", (t) => {
+  const doc = {
     version: 1,
     type: "doc",
     content: [
       { type: "mediaSingle", attrs: { layout: "center" }, content: [] },
     ],
-  });
-  t.is(result, "");
+  } as any;
+  const result = adfToMarkdown(doc);
+  assertIncludes(t, result, "<adf>");
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 // ---------------------------------------------------------------------------
@@ -765,11 +782,7 @@ test("plain asterisk is escaped so it does not become italic", (t) => {
     content: [
       {
         type: "paragraph",
-        content: [
-          { type: "text", text: "*" },
-          { type: "text", text: "not bold" },
-          { type: "text", text: "*" },
-        ],
+        content: [{ type: "text", text: "*not bold*" }],
       },
     ],
   });
@@ -803,11 +816,7 @@ test("plain underscore is escaped so it does not become italic", (t) => {
     content: [
       {
         type: "paragraph",
-        content: [
-          { type: "text", text: "_" },
-          { type: "text", text: "not italic" },
-          { type: "text", text: "_" },
-        ],
+        content: [{ type: "text", text: "_not italic_" }],
       },
     ],
   });
@@ -841,11 +850,7 @@ test("plain backtick is escaped so it does not become code", (t) => {
     content: [
       {
         type: "paragraph",
-        content: [
-          { type: "text", text: "`" },
-          { type: "text", text: "not code" },
-          { type: "text", text: "`" },
-        ],
+        content: [{ type: "text", text: "`not code`" }],
       },
     ],
   });
@@ -916,21 +921,17 @@ test("plain open bracket is escaped so it does not start a link", (t) => {
 
 // Two scenarios for marked text containing Markdown-special characters:
 //
-// Scenario A — separate text nodes (structure produced by markdownToAdf):
-//   markdownToAdf splits escaped chars into individual text nodes, so bold
-//   asterisks arrive as three separate strong nodes: "*", "bold", "*".
-//   Each node is emitted independently; the asterisk content is escaped
-//   inside the ** delimiters → **\*****bold*****\*** which round-trips back
-//   to the original three-node structure.
+// Scenario A — separate text nodes with the same marks: markdownToAdf merges
+//   adjacent text with equal marks, so each later node is written as inline
+//   <adf> to keep the nodes separate.
 //
 // Scenario B — single text node (structure loaded directly from Confluence):
 //   Confluence may store bold-asterisk content as a single node with text
 //   "*bold*". The asterisks must be escaped inside the ** delimiters so they
-//   are not interpreted as italic markers → **\*bold\***. This also
-//   round-trips losslessly (markdownToAdf splits it into three strong nodes,
-//   which is an equivalent ADF representation of the same content).
+//   are not interpreted as italic markers → **\*bold\***, which reads back as
+//   the same single node.
 
-test("marked text — separate asterisk nodes (from markdownToAdf)", (t) => {
+test("marked text — separate asterisk nodes stay separate", (t) => {
   const result = adfToMarkdown({
     version: 1,
     type: "doc",
@@ -945,7 +946,10 @@ test("marked text — separate asterisk nodes (from markdownToAdf)", (t) => {
       },
     ],
   });
-  t.is(result, "**\\*****bold****\\***");
+  t.is(
+    result,
+    '**\\***<adf>{"type":"text","text":"bold","marks":[{"type":"strong"}]}</adf><adf>{"type":"text","text":"*","marks":[{"type":"strong"}]}</adf>',
+  );
 });
 
 test("marked text — asterisks inline in single node (from Confluence)", (t) => {
@@ -1023,12 +1027,15 @@ test("table cell with inline marks renders correctly", (t) => {
       },
     ],
   });
-  t.is(result, "| H |\n| --- |\n| **See **[image](https://example.com) |");
+  t.is(
+    result,
+    '| H |\n| --- |\n| <adf>{"type":"text","text":"See ","marks":[{"type":"strong"}]}</adf>[image](https://example.com) |',
+  );
 });
 
 // --- Complex cells: block content fallback ---
 
-test("table cell with bullet list falls back to inline adf tag", (t) => {
+test("table cell with bullet list makes the whole table block adf", (t) => {
   const list = {
     type: "bulletList",
     content: [
@@ -1046,7 +1053,7 @@ test("table cell with bullet list falls back to inline adf tag", (t) => {
       },
     ],
   };
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -1074,14 +1081,16 @@ test("table cell with bullet list falls back to inline adf tag", (t) => {
         ],
       },
     ],
-  });
-  t.is(result, `| Col |\n| --- |\n| <adf>${JSON.stringify(list)}</adf> |`);
+  } as any;
+  const result = adfToMarkdown(doc);
+  assertIncludes(t, result, "<adf>");
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
-test("table cell with two paragraphs wraps both in array adf tag", (t) => {
+test("table cell with two paragraphs makes the whole table block adf", (t) => {
   const p1 = { type: "paragraph", content: [{ type: "text", text: "First" }] };
   const p2 = { type: "paragraph", content: [{ type: "text", text: "Second" }] };
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -1106,11 +1115,13 @@ test("table cell with two paragraphs wraps both in array adf tag", (t) => {
         ],
       },
     ],
-  });
-  t.is(result, `| H |\n| --- |\n| <adf>${JSON.stringify([p1, p2])}</adf> |`);
+  } as any;
+  const result = adfToMarkdown(doc);
+  assertIncludes(t, result, "<adf>");
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
-test("table cell with paragraph, block node, and paragraph renders surrounding text inline and block as adf", (t) => {
+test("table cell with paragraph, block node, and paragraph makes the whole table block adf", (t) => {
   const list = {
     type: "bulletList",
     content: [
@@ -1122,7 +1133,7 @@ test("table cell with paragraph, block node, and paragraph renders surrounding t
       },
     ],
   };
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -1162,22 +1173,21 @@ test("table cell with paragraph, block node, and paragraph renders surrounding t
         ],
       },
     ],
-  });
-  t.is(
-    result,
-    `| H |\n| --- |\n| Note: <adf>${JSON.stringify(list)}</adf> See above. |`,
-  );
+  } as any;
+  const result = adfToMarkdown(doc);
+  assertIncludes(t, result, "<adf>");
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 // --- Naive block rendering: always uses <adf>, even for representable content ---
 
-test("table cell with heading node uses inline adf tag (naive fallback, not ## syntax)", (t) => {
+test("table cell with heading node makes the whole table block adf", (t) => {
   const heading = {
     type: "heading",
     attrs: { level: 2 },
     content: [{ type: "text", text: "Section" }],
   };
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -1202,11 +1212,13 @@ test("table cell with heading node uses inline adf tag (naive fallback, not ## s
         ],
       },
     ],
-  });
-  t.is(result, `| H |\n| --- |\n| <adf>${JSON.stringify(heading)}</adf> |`);
+  } as any;
+  const result = adfToMarkdown(doc);
+  assertIncludes(t, result, "<adf>");
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
-test("table cell with single-item bullet list uses inline adf tag (naive fallback, not list syntax)", (t) => {
+test("table cell with single-item bullet list makes the whole table block adf", (t) => {
   const list = {
     type: "bulletList",
     content: [
@@ -1218,7 +1230,7 @@ test("table cell with single-item bullet list uses inline adf tag (naive fallbac
       },
     ],
   };
-  const result = adfToMarkdown({
+  const doc = {
     version: 1,
     type: "doc",
     content: [
@@ -1243,8 +1255,10 @@ test("table cell with single-item bullet list uses inline adf tag (naive fallbac
         ],
       },
     ],
-  });
-  t.is(result, `| H |\n| --- |\n| <adf>${JSON.stringify(list)}</adf> |`);
+  } as any;
+  const result = adfToMarkdown(doc);
+  assertIncludes(t, result, "<adf>");
+  assertRendersSame(t, markdownToAdf(result), doc);
 });
 
 // ---------------------------------------------------------------------------
