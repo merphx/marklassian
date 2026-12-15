@@ -725,9 +725,9 @@ test("round-trips an unknown inline node with | inside a table cell", (t) => {
   const back = markdownToAdf(md) as never as {
     content: { type: string; content: unknown[] }[];
   };
-  t.is(back.content[0].type, "table");
-  t.is(back.content[0].content.length, 2);
-  t.deepEqual(back.content[0].content[1], doc.content[0].content[1]);
+  t.is(back.content[0]!.type, "table");
+  t.is(back.content[0]!.content.length, 2);
+  t.deepEqual(back.content[0]!.content[1], doc.content[0]!.content[1]);
 });
 
 test("round-trips an unknown top-level block node that contains </adf> (regression guard)", (t) => {

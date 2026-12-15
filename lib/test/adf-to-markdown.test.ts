@@ -76,7 +76,9 @@ test("heading missing attrs is preserved as block <adf>", (t) => {
     type: "doc",
     content: [{ type: "heading", content: [{ type: "text", text: "Hello" }] }],
   };
-  const result = adfToMarkdown(doc, { onWarning: (w) => t.fail(w.message) });
+  const result = adfToMarkdown(doc as any, {
+    onWarning: (w) => t.fail(w.message),
+  });
   assertStartsWith(t, result, "<adf>\n");
   assertRendersSame(t, markdownToAdf(result), doc as any, result);
 });
