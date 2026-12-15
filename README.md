@@ -96,7 +96,7 @@ Use `rendersSame(a, b)` to compare two ADF documents the way the library does (`
 
 ### Warnings
 
-`adfToMarkdown` checks its own output. If a top-level block's serialiser throws, or a block doesn't round-trip as Markdown, it writes that block as `<adf>` and raises a warning. The output is still lossless, but the warning means a bug in marklassian, so please report it in Jira project RPCA (<https://meridianenergy.atlassian.net/browse/RPCA>) with a minimal ADF sample. The message names the block index and node type, never page content. A block that isn't valid ADF (it has no string `type`) also warns, but that's a problem with the input, not a bug.
+`adfToMarkdown` checks its own output. If a top-level block's serialiser throws, or a block doesn't round-trip as Markdown, it writes that block as `<adf>` and raises a warning. The output is still lossless, but the warning means a bug in marklassian, so report it in Jira project RPCA (<https://meridianenergy.atlassian.net/browse/RPCA>) with a minimal ADF sample. The message names the block index and node type, never page content. A block that isn't valid ADF (not an object with a string `type`) also warns, but that's a problem with the input, not a bug.
 
 Warnings go to `console.warn`. Pass `onWarning` to send them elsewhere, or `() => {}` to silence them:
 
