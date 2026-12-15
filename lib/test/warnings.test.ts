@@ -20,7 +20,7 @@ function collect(adf: any): { out: string; warnings: SafetyNetWarning[] } {
 }
 
 test("serialiser throw warns once, without content", (t) => {
-  const { warnings } = collect(doc(text("ok"), bad()));
+  const { warnings } = collect(doc(text("zq-secret"), bad()));
   t.is(warnings.length, 1);
   const w = warnings[0]!;
   t.is(w.index, 1);
@@ -35,7 +35,7 @@ test("serialiser throw warns once, without content", (t) => {
     w.message,
     "https://meridianenergy.atlassian.net/browse/RPCA",
   );
-  assertExcludes(t, w.message, "ok");
+  assertExcludes(t, w.message, "zq-secret");
 });
 
 test("attribute keys are reported, values are not", (t) => {
@@ -64,8 +64,50 @@ test("a null block behaves the same and doesn't throw", (t) => {
   t.is(warnings.length, 1);
   t.is(warnings[0]!.index, 1);
   t.deepEqual(warnings[0]!.attrKeys, []);
-  assertIncludes(t, out, "a");
-  assertIncludes(t, out, "b");
+  t.is(out, "a\n\n<adf>\nnull\n</adf>\n\nb");
+});
+
+test("a throwing type getter doesn't make adfToMarkdown throw", (t) => {
+  const block = {
+    get type(): string {
+      throw new Error("boom");
+    },
+  };
+  t.is(typeof collect(doc(text("a"), block)).out, "string");
+});
+
+test("an attrs Proxy whose ownKeys throws doesn't make adfToMarkdown throw", (t) => {
+  const attrs = new Proxy(
+    {},
+    {
+      ownKeys() {
+        throw new Error("boom");
+      },
+    },
+  );
+  const { out, warnings } = collect(doc(bad(attrs as any)));
+  t.is(typeof out, "string");
+  t.is(warnings.length, 1);
+  t.deepEqual(warnings[0]!.attrKeys, []);
+});
+
+test("a long type is not printed in the message", (t) => {
+  // Reads as a paragraph until the serialiser throws, then as a long sentence.
+  let thrown = false;
+  const block = {
+    get content(): never {
+      thrown = true;
+      throw new Error("boom");
+    },
+    get type(): string {
+      return thrown ? "this is a long sentence holding zq-secret" : "paragraph";
+    },
+  };
+  const { warnings } = collect(doc(block));
+  t.is(warnings.length, 1);
+  t.is(warnings[0]!.nodeType, undefined);
+  assertExcludes(t, warnings[0]!.message, "zq-secret");
+  assertIncludes(t, warnings[0]!.message, "(unknown)");
 });
 
 test("a throwing handler doesn't make adfToMarkdown throw", (t) => {

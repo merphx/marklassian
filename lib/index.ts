@@ -1197,9 +1197,9 @@ export function adfToMarkdown(
   } catch {
     return "";
   }
-  const warn = (warning: SafetyNetWarning): void => {
+  const warn = (build: () => SafetyNetWarning): void => {
     try {
-      (options?.onWarning ?? defaultOnWarning)(warning);
+      (options?.onWarning ?? defaultOnWarning)(build());
     } catch {
       // A failing handler must not break the conversion.
     }
@@ -1215,21 +1215,21 @@ export function adfToMarkdown(
   );
   const blocks = results.map((r) => r.text);
   results.forEach((r, i) => {
-    if (invalid.has(i)) warn(invalidBlockWarning(nodes, i));
-    else if (r.threw) warn(blockWarning(nodes, i, "threw", false));
+    if (invalid.has(i)) warn(() => invalidBlockWarning(nodes, i));
+    else if (r.threw) warn(() => blockWarning(nodes, i, "threw", false));
   });
   const { indices, countMismatch, parseThrew } = differingBlocks(
     nodes,
     blocks,
     invalid,
   );
-  if (parseThrew) warn(parseFailureWarning());
+  if (parseThrew) warn(parseFailureWarning);
   indices.forEach((i, n) => {
     blocks[i] = safeBlockAdf(nodes[i]!);
     if (parseThrew) return;
     if (countMismatch) {
-      if (n === 0) warn(blockWarning(nodes, i, "mismatch", i > 0));
-    } else warn(blockWarning(nodes, i, "mismatch", false));
+      if (n === 0) warn(() => blockWarning(nodes, i, "mismatch", i > 0));
+    } else warn(() => blockWarning(nodes, i, "mismatch", false));
   });
   return blocks.filter((s) => s !== "").join("\n\n");
 }
@@ -1252,14 +1252,8 @@ function blockWarning(
   alsoCheckPrevious: boolean,
 ): SafetyNetWarning {
   const block: unknown = nodes[index];
-  let nodeType: string | undefined;
-  let attrKeys: string[] = [];
-  if (block !== null && typeof block === "object") {
-    const { type, attrs } = block as { type?: unknown; attrs?: unknown };
-    if (typeof type === "string") nodeType = type;
-    if (attrs !== null && typeof attrs === "object")
-      attrKeys = Object.keys(attrs);
-  }
+  const nodeType = readNodeType(block);
+  const attrKeys = readAttrKeys(block);
   const subject = `block ${index} (${nodeType ?? "(unknown)"})${
     alsoCheckPrevious ? ", or the block before it," : ""
   }`;
@@ -1277,18 +1271,41 @@ function blockWarning(
 
 /** True when a block is an object with a string `type`. */
 function isValidBlock(node: unknown): boolean {
-  return (
-    node !== null &&
-    typeof node === "object" &&
-    typeof (node as { type?: unknown }).type === "string"
-  );
+  try {
+    return (
+      node !== null &&
+      typeof node === "object" &&
+      typeof (node as { type?: unknown }).type === "string"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Reads a block's type only when it looks like a node type name, so warnings can't carry page content. */
+function readNodeType(block: unknown): string | undefined {
+  try {
+    if (block === null || typeof block !== "object") return undefined;
+    const type = (block as { type?: unknown }).type;
+    return typeof type === "string" && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(type)
+      ? type
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Reads a block's attribute keys defensively. */
 function readAttrKeys(block: unknown): string[] {
-  if (block === null || typeof block !== "object") return [];
-  const attrs = (block as { attrs?: unknown }).attrs;
-  return attrs !== null && typeof attrs === "object" ? Object.keys(attrs) : [];
+  try {
+    if (block === null || typeof block !== "object") return [];
+    const attrs = (block as { attrs?: unknown }).attrs;
+    return attrs !== null && typeof attrs === "object"
+      ? Object.keys(attrs)
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 /** Builds the warning for a block that isn't valid ADF. This isn't a library bug, so it doesn't ask for a report. */
