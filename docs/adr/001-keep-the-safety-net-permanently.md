@@ -49,7 +49,7 @@ Stage 1 owns every known fallback, and the net stays permanently as a backstop. 
 
 ## Consequences
 
-- The net costs about 4 ms per 500 blocks (see the 2.0.0 CHANGELOG entry).
+- The whole conversion, including the net's parse, takes about 2 ms or less for a real Confluence page, and about 16 ms for 500 blocks of real page content. These figures come from a local benchmark of 79 internal pages, which aren't in this repo.
 - The tests assert the net never fires on known input: every lossless fixture and every property-test case runs with an `onWarning` that fails the test.
 - Each firing in the field is a bug report, and the fix is a new stage 1 rule, not a change to the net.
 
