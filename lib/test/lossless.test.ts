@@ -321,14 +321,14 @@ test("panel with panelType 'constructor' falls back to <adf> in stage 1", (t) =>
   );
 });
 
-test("safety net: only the failing block is swapped", (t) => {
+test("only the block with an unknown attribute becomes <adf>", (t) => {
   const md = adfToMarkdown(
     doc(para("keep me"), { ...para("odd"), attrs: { foo: 1 } }) as any,
   );
   assertStartsWith(t, md, "keep me\n\n<adf>");
 });
 
-test("safety net: array input is compared as document content", (t) => {
+test("array input with an unknown attribute round-trips as document content", (t) => {
   const input = [para("a"), { type: "rule", attrs: { x: 1 } }];
   const md = adfToMarkdown(input as any);
   assertIncludes(t, md, ADF);

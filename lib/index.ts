@@ -730,14 +730,13 @@ function needsInlineAdf(
   const marks = node.marks ?? [];
   const types = marks.map((m) => m.type);
   const link = marks.find((m) => m.type === "link");
-  const href = String(link?.attrs?.href ?? "");
 
   if (text === "") return true;
   if (types.some((t) => !MARKDOWN_MARKS.has(t))) return true;
   if (new Set(types).size !== types.length) return true;
   if (marks.some(hasDisallowedAttrs)) return true;
   if (link && types[0] !== "link") return true;
-  if (link && /[<>\\\n]/.test(href)) return true;
+  if (link && /[<>\\\n]/.test(link.attrs!.href as string)) return true;
   if (types.includes("code") && types.some((t) => t !== "code" && t !== "link"))
     return true;
   if (types.includes("code") && (/`/.test(text) || /^ | $/.test(text)))
@@ -788,7 +787,7 @@ function markedText(
     }
     if (mark.type === "strong") text = `**${text}**`;
     if (mark.type === "link") {
-      const href = String(mark.attrs?.href ?? "");
+      const href = mark.attrs!.href as string;
       const target =
         /[ ()]/.test(href) || (inTable && href.includes("|"))
           ? `<${href}>`
@@ -891,16 +890,28 @@ const MARKDOWN_ATTRS: Record<
   },
 };
 
+/** Attributes a node or mark needs before it can be written as Markdown. */
+const REQUIRED_ATTRS: Record<string, string[]> = {
+  heading: ["level"],
+  link: ["href"],
+};
+
 /**
  * True when a node or mark has an attribute Markdown can't hold: any key
  * besides `localId` (which the comparison rule ignores) that isn't in
- * `MARKDOWN_ATTRS` for its type, or whose value fails that check.
+ * `MARKDOWN_ATTRS` for its type, or whose value fails that check. Also true
+ * when a key in `REQUIRED_ATTRS` is missing.
  */
 function hasDisallowedAttrs(item: AdfNode | AdfMark): boolean {
+  const attrs = item.attrs ?? {};
+  const required = Object.hasOwn(REQUIRED_ATTRS, item.type)
+    ? REQUIRED_ATTRS[item.type]!
+    : [];
+  if (required.some((key) => !Object.hasOwn(attrs, key))) return true;
   const allowed = Object.hasOwn(MARKDOWN_ATTRS, item.type)
     ? MARKDOWN_ATTRS[item.type]!
     : {};
-  return Object.entries(item.attrs ?? {}).some(
+  return Object.entries(attrs).some(
     ([key, value]) =>
       key !== "localId" &&
       !(Object.hasOwn(allowed, key) && allowed[key]!(value)),
@@ -1063,7 +1074,7 @@ function blockNodeToMarkdown(
     }
 
     case "heading": {
-      const level = node.attrs?.level ?? 1;
+      const level = node.attrs!.level as number;
       return `${"#".repeat(level)} ${inlineNodesToMarkdown(node.content)}`;
     }
 
