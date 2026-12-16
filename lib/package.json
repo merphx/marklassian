@@ -44,7 +44,7 @@
     "marked": ">=18.0.0 <18.1.2"
   },
   "devDependencies": {
-    "@atlaskit/adf-schema": "57.7.85",
+    "@atlaskit/adf-schema": "57.8.0",
     "ava": "^8.6.0",
     "tsimp": "^2.0.12",
     "typescript": "^5.9.3"
