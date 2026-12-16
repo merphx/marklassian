@@ -4,7 +4,7 @@
 
 ### New Features
 
-- New `marklassian/validate` entry point, ported from ee-tools: `adfViolations`, `adfSchemaMessages`, `assertValidAdf` and the `AdfDoc`, `AdfNode` and `AdfViolation` types. The main `marklassian` entry doesn't load ajv. `ajv` and `ajv-draft-04` are now runtime dependencies
+- New `marklassian/validate` entry point: `adfViolations`, `adfSchemaMessages`, `assertValidAdf` and the `AdfDoc`, `AdfNode` and `AdfViolation` types. The main `marklassian` entry doesn't load ajv. `ajv` and `ajv-draft-04` are now runtime dependencies
 - A hard-coded list of known violations that Confluence writes, which the validator skips. It has one entry: an `annotation` mark on a `date`, `emoji` or `status` node. Each skipped mark is still checked against the `annotation` mark's own definition. Any other violation is still reported. See ADR 003
 
 ### Bug Fixes

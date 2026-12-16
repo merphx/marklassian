@@ -1,7 +1,6 @@
 /**
- * Ported from ee-tools `packages/atlassian/src/adf/validate.ts`, itself ported from ee-agentic-coding-plugin
- * `src/adf/validate.ts` at commit e6735ddabe77e294ccdecaac4833308684fa9950. `validatorFor` uses the variant
- * rule from ee-agentic-coding-plugin commit 1221ae2. The schema is vendored as `adf-schema.json`
+ * ADF schema validation, ported from a downstream consumer's validator. `validatorFor` accepts every schema
+ * variant of a node's type, such as `expand_root_only_node`. The schema is vendored as `adf-schema.json`
  * (`npm run -w lib generate:adf-schema`), so `@atlaskit/adf-schema` stays a devDependency.
  */
 import type { ErrorObject } from "ajv";

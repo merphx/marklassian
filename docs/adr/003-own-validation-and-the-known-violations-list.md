@@ -2,7 +2,7 @@
 status: Accepted
 date: 2026-12-16
 scope: [lib/validate.ts, lib/known-violations.ts, lib/adf-schema.json]
-summary: marklassian/validate owns ADF validation and the list of violations Confluence is known to write, against a vendored schema; not ee-tools, not a matcher-only export, not parser validation.
+summary: marklassian/validate owns ADF validation and the list of violations Confluence is known to write, against a vendored schema; not downstream consumers, not a matcher-only export, not parser validation.
 revisit-when: Atlassian publishes a schema that accepts everything Confluence writes.
 ---
 
@@ -10,7 +10,7 @@ revisit-when: Atlassian publishes a schema that accepts everything Confluence wr
 
 ## Context
 
-Confluence writes ADF that the published schema (`@atlaskit/adf-schema`) rejects, because the schema lags the editor. A downstream write that validates its ADF, such as ee-tools' `toAdf`, then refuses to round-trip a real page even when nobody touched the offending nodes. A survey of 79 real pages found 13 rejected under schema 57.4.1 and 6 under 57.7.85, after the per-node fix below.
+Confluence writes ADF that the published schema (`@atlaskit/adf-schema`) rejects, because the schema lags the editor. A downstream write that validates its ADF then refuses to round-trip a real page even when nobody touched the offending nodes. A survey of 79 real pages found 13 rejected under schema 57.4.1 and 6 under 57.7.85, after the per-node fix below.
 
 Two things were wrong:
 
@@ -23,7 +23,7 @@ A list of known deviations is only correct for one schema version. marklassian a
 
 ### Option 1: Do nothing
 
-ee-tools keeps its own validator, with its own schema pin.
+Each downstream consumer keeps its own validator, with its own schema pin.
 
 **Pros:** No change to marklassian.
 **Cons:** Real pages that Confluence wrote can't be written back.
@@ -39,16 +39,16 @@ ee-tools keeps its own validator, with its own schema pin.
 
 ### Option 3: marklassian exports the list and a matcher only
 
-ee-tools keeps the validator.
+Downstream consumers keep their own validators.
 
 **Pros:** No new runtime dependency in marklassian.
-**Cons:** The schema validation runs against is pinned in ee-tools while the list that compensates for it lives here.
+**Cons:** Each consumer pins the schema that validation runs against, while the list that compensates for it lives here.
 **Risks:** The two pins drift, and an entry stops matching what the schema rejects.
 
 ### Option 4: `markdownToAdf` validates its own output
 
 **Pros:** One call does both.
-**Cons:** ee-tools' `toAdf` also accepts raw ADF, which never passes through the parser. Every user would get validation whether they wanted it or not.
+**Cons:** A consumer that also accepts raw ADF never passes it through the parser, so it would still need a separate validator. Every user would get validation whether they wanted it or not.
 **Risks:** A known deviation in embedded `<adf>` content fails a conversion that worked before.
 
 ## Decision
@@ -66,5 +66,5 @@ marklassian owns validation and the list (Option 2), because each entry is only 
 - `ajv` and `ajv-draft-04` are now runtime `dependencies`, so every consumer installs them, even one that never imports `marklassian/validate`. Only importing that entry point loads them.
 - Every schema bump re-checks the list. The procedure is in `README.md`.
 - Only a real Confluence-written page that fails justifies a new entry, and the example in this public repo is hand-written, never page content.
-- A downstream write can accept known violations and reject the rest. ee-tools records that side of the decision in its own ADR.
+- A downstream write can accept known violations and reject the rest. Each consumer records that side of the decision itself.
 - The validator is slightly more permissive than the schema about where root-only variants sit.
