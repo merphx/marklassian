@@ -23,3 +23,5 @@ export function describeFirstError(errors: ErrorObject[]): {
       : "";
   return { message: `${e?.message ?? "schema violation"}${extra}`, where };
 }
+
+export { adfFullSchema };

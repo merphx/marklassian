@@ -5,8 +5,12 @@
  * (`npm run -w lib generate:adf-schema`), so `@atlaskit/adf-schema` stays a devDependency.
  */
 import type { ErrorObject } from "ajv";
-import adfFullSchema from "./adf-schema.json" with { type: "json" };
-import { ajv, definitions, describeFirstError } from "./adf-schema-core.js";
+import {
+  adfFullSchema,
+  ajv,
+  definitions,
+  describeFirstError,
+} from "./adf-schema-core.js";
 import { stripKnownViolations } from "./known-violations.js";
 
 export type AdfDoc = { content: unknown[]; type: "doc"; version: 1 };

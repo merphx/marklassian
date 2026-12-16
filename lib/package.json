@@ -32,10 +32,10 @@
   ],
   "scripts": {
     "build": "tsc && cp ../LICENSE.md ../README.md ../CHANGELOG.md  ./",
-    "test": "ava",
     "generate": "npm run generate:adf-schema && npm run generate:adf-content",
     "generate:adf-content": "node scripts/generate-adf-content.mjs && biome format --write adf-content.ts",
-    "generate:adf-schema": "node -e \"require('fs').copyFileSync(require.resolve('@atlaskit/adf-schema/dist/json-schema/v1/full.json'),'adf-schema.json')\""
+    "generate:adf-schema": "node -e \"require('fs').copyFileSync(require.resolve('@atlaskit/adf-schema/dist/json-schema/v1/full.json'),'adf-schema.json')\"",
+    "test": "ava"
   },
   "license": "MIT",
   "dependencies": {
