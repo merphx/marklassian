@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.1.0
+
+### New Features
+
+- New `marklassian/validate` entry point, ported from ee-tools: `adfViolations`, `adfSchemaMessages`, `assertValidAdf` and the `AdfDoc`, `AdfNode` and `AdfViolation` types. The main `marklassian` entry doesn't load ajv. `ajv` and `ajv-draft-04` are now runtime dependencies
+- A hard-coded list of known violations that Confluence writes, which the validator skips. It has one entry: an `annotation` mark on a `date`, `emoji` or `status` node. Each skipped mark is still checked against the `annotation` mark's own definition. Any other violation is still reported. See ADR 003
+
+### Bug Fixes
+
+- The per-node check now accepts a node that matches any schema definition for its type, including root-only variants such as `expand_root_only_node`. A document-level `expand` or `codeBlock` with a `breakout` mark was reported as a violation even though the whole-document check accepts it
+
+### Changes
+
+- Raised `@atlaskit/adf-schema` to 57.7.85 (a development dependency only). The schema is vendored as `lib/adf-schema.json`. Regenerate it with `npm run -w lib generate:adf-schema`
+
 ## 2.0.0
 
 `adfToMarkdown` is now lossless by default: Markdown that goes back through `markdownToAdf` gives the same document. There's no opt-out. If you display the output rather than convert it back, expect `<adf>` tags where 1.5.1 wrote lossy Markdown. Run `adfToMarkdown` on a sample of your documents and search the output for `<adf>` before you upgrade. Upgrading changes the output for many documents, so this is a major release.
