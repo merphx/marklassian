@@ -21,5 +21,10 @@
 
     "lib": ["es2022", "dom"]
   },
-  "include": ["index.ts"]
+  "include": [
+    "adf-schema-core.ts",
+    "index.ts",
+    "known-violations.ts",
+    "validate.ts"
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "name": "marklassian",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Converts markdown to the Atlassian Document Format (ADF)",
   "repository": {
     "type": "git",
@@ -9,6 +9,16 @@
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./validate": {
+      "types": "./dist/validate.d.ts",
+      "default": "./dist/validate.js"
+    }
+  },
   "files": ["dist", "README.md", "LICENSE.md", "CHANGELOG.md"],
   "keywords": [
     "markdown",
@@ -22,15 +32,19 @@
   ],
   "scripts": {
     "build": "tsc && cp ../LICENSE.md ../README.md ../CHANGELOG.md  ./",
-    "test": "ava",
-    "generate:adf-content": "node scripts/generate-adf-content.mjs && biome format --write adf-content.ts"
+    "generate": "npm run generate:adf-schema && npm run generate:adf-content",
+    "generate:adf-content": "node scripts/generate-adf-content.mjs && biome format --write adf-content.ts",
+    "generate:adf-schema": "node -e \"require('fs').copyFileSync(require.resolve('@atlaskit/adf-schema/dist/json-schema/v1/full.json'),'adf-schema.json')\"",
+    "test": "ava"
   },
   "license": "MIT",
   "dependencies": {
+    "ajv": "8.20.0",
+    "ajv-draft-04": "1.0.0",
     "marked": ">=18.0.0 <18.1.2"
   },
   "devDependencies": {
-    "@atlaskit/adf-schema": "57.4.1",
+    "@atlaskit/adf-schema": "57.7.85",
     "ava": "^8.6.0",
     "tsimp": "^2.0.12",
     "typescript": "^5.9.3"

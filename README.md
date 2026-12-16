@@ -106,6 +106,21 @@ adfToMarkdown(adf, { onWarning: (w) => logger.warn(`page 123: ${w.message}`) });
 
 A handler that throws can't make `adfToMarkdown` throw. Add context before the message if you like, but leave the message as it is.
 
+### Validation: `marklassian/validate`
+
+```typescript
+import { adfViolations, assertValidAdf } from 'marklassian/validate';
+```
+
+A separate entry point, so `import 'marklassian'` doesn't load ajv. It exports:
+
+- `adfViolations(doc)`: the deepest failing nodes as `{ message, pointer }`, where `pointer` is a JSON Pointer from the document root. Empty when the document is valid.
+- `adfSchemaMessages(doc)`: the same messages without pointers.
+- `assertValidAdf(doc)`: throws `Invalid ADF:` followed by up to 10 violations.
+- The types `AdfDoc`, `AdfNode` and `AdfViolation`.
+
+Confluence writes some ADF the published schema rejects. The validator skips a short, hard-coded list of these known violations (see `lib/known-violations.ts`), and reports everything else. Today the list has one entry: an `annotation` (inline comment) mark on a `date`, `emoji` or `status` node. Each skipped mark is still checked against the `annotation` mark's own schema definition. See [ADR 003](docs/adr/003-own-validation-and-the-known-violations-list.md).
+
 ### Types
 
 ```typescript
@@ -150,6 +165,17 @@ const adfDocument = jsonTransformer.encode(markdownTransformer.parse(markdownDoc
 ```
 
 Sourced from <https://jira.atlassian.com/browse/JRACLOUD-77436>
+
+## Bumping the ADF schema
+
+The schema is the `@atlaskit/adf-schema` devDependency, vendored into the library by two generated files.
+
+1. Change the pinned version in `lib/package.json`. If your `.npmrc` sets npm's `min-release-age`, pick the newest version that setting allows.
+2. Run `npm install`, then `npm run -w lib generate`. That runs `generate:adf-schema` (writes `lib/adf-schema.json`) and `generate:adf-content` (writes `lib/adf-content.ts`).
+3. Run `npm run -w lib test -- --concurrency=1`.
+4. If a known-violation "obsolete" test fails, the new schema accepts that entry's example. Remove the entry from `lib/known-violations.ts` and note the removal in `CHANGELOG.md`.
+
+To add an entry, start from a real Confluence page that fails validation with an unknown violation. Investigate it first, because the page may be wrong rather than the schema. If Confluence wrote it, add an entry with a minimal hand-written example. Never put page content in this public repo.
 
 ## References
 
