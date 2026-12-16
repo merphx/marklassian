@@ -128,10 +128,41 @@ test("an annotated mention is still judged by the schema", (t) => {
     rawSchema(doc),
     "schema now allows annotated mentions: pick another node",
   );
-  t.deepEqual(
-    adfViolations(doc).map((v) => v.pointer),
-    ["/content/0/content/0"],
-  );
+  t.deepEqual(adfViolations(doc), [
+    {
+      message: "mention node: must NOT have additional properties (marks)",
+      pointer: "/content/0/content/0",
+    },
+  ]);
+});
+
+test("a malformed mark is reported at its original index", (t) => {
+  const doc: AdfDoc = {
+    type: "doc",
+    version: 1,
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          emoji([
+            { type: "strong" },
+            { type: "annotation", attrs: { annotationType: "inlineComment" } },
+          ]),
+        ],
+      },
+    ],
+  };
+  t.deepEqual(adfViolations(doc), [
+    {
+      message: "emoji node: must NOT have additional properties (marks)",
+      pointer: "/content/0/content/0",
+    },
+    {
+      message:
+        "emoji node: marks.1 annotation mark: attrs must have required property 'id'",
+      pointer: "/content/0/content/0",
+    },
+  ]);
 });
 
 test("adfViolations does not mutate its input", (t) => {

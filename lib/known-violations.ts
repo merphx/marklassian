@@ -1,4 +1,4 @@
-import { ajv, definitions, describeFirstError } from "./validate.js";
+import { ajv, definitions, describeFirstError } from "./adf-schema-core.js";
 import type { AdfDoc, AdfViolation } from "./validate.js";
 
 export type KnownViolation = {
@@ -94,10 +94,8 @@ export function stripKnownViolations(doc: unknown): {
           });
         }
       });
-      if (kept.length === n.marks.length) {
-        // nothing removed
-      } else if (kept.length === 0) delete n.marks;
-      else n.marks = kept;
+      if (kept.length === 0) delete n.marks;
+      else if (kept.length !== n.marks.length) n.marks = kept;
     }
     if (Array.isArray(n.content))
       n.content.forEach((c, i) => walk(c, `${pointer}/content/${i}`));

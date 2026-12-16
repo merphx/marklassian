@@ -5,9 +5,9 @@
  * (`npm run -w lib generate:adf-schema`), so `@atlaskit/adf-schema` stays a devDependency.
  */
 import type { ErrorObject } from "ajv";
-import Ajv4 from "ajv-draft-04";
-import { stripKnownViolations } from "./known-violations.js";
 import adfFullSchema from "./adf-schema.json" with { type: "json" };
+import { ajv, definitions, describeFirstError } from "./adf-schema-core.js";
+import { stripKnownViolations } from "./known-violations.js";
 
 export type AdfDoc = { content: unknown[]; type: "doc"; version: 1 };
 export type AdfNode = {
@@ -19,14 +19,9 @@ export type AdfViolation = { message: string; pointer: string };
 
 const MAX_LISTED = 10;
 
-const Ajv = Ajv4 as unknown as typeof Ajv4.default;
-export const ajv = new Ajv({ strict: false });
 const validateAdfDoc = ajv.compile(adfFullSchema);
 
 type Validator = ReturnType<typeof ajv.compile>;
-export const definitions = (
-  adfFullSchema as { definitions: Record<string, unknown> }
-).definitions;
 const nodeValidators = new Map<string, Validator | null>();
 
 /** Variant suffixes the schema appends to a node's base name (e.g. expand_root_only_node). */
@@ -84,22 +79,6 @@ function anyOf(checks: Validator[]): Validator {
     return false;
   }) as unknown as Validator;
   return combined;
-}
-
-/** The first concrete schema error (not an anyOf/oneOf/if/$ref wrapper) as a path and message. */
-export function describeFirstError(errors: ErrorObject[]): {
-  message: string;
-  where: string | undefined;
-} {
-  const e =
-    errors.find((x) => !["anyOf", "oneOf", "if", "$ref"].includes(x.keyword)) ??
-    errors[0];
-  const where = e?.instancePath.split("/").filter(Boolean).join(".");
-  const extra =
-    e?.keyword === "additionalProperties"
-      ? ` (${String((e.params as { additionalProperty?: string }).additionalProperty)})`
-      : "";
-  return { message: `${e?.message ?? "schema violation"}${extra}`, where };
 }
 
 /** First schema complaint in plain words, preferring a concrete keyword over anyOf/oneOf wrappers. */
