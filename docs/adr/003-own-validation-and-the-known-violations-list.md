@@ -57,7 +57,7 @@ marklassian owns validation and the list (Option 2), because each entry is only 
 
 - **Vendored schema.** `@atlaskit/adf-schema` stays a devDependency, and `npm run -w lib generate:adf-schema` copies its `full.json` to `lib/adf-schema.json`. Depending on the package at runtime would add about 47 transitive packages (counted from the lockfile's `dependencies` entries), and the README promises that the library doesn't depend on AtlasKit.
 - **Per-node variant fix.** A node passes its per-node check if it matches any definition for its type, `<type>_node` or `<type>_<variant>_node`. This is looser than the schema, which allows a root-only variant only at document level. The whole-document check stays as the fallback, so a misplaced root-only node is still rejected.
-- **Unknown violations still fail.** An entry names node types and one mark type. The mark is still checked against its own schema definition, and everything else is reported as before. The list is not an escape hatch.
+- **Unknown violations still fail.** An entry names node types and either one mark type or a set of attribute keys with their JSON types. A mark is still checked against its own schema definition, an attribute against its listed type, and everything else is reported as before. The list is not an escape hatch.
 - **No silent obsolescence.** Each entry carries a minimal example, and a test fails once the schema accepts it, so a schema bump removes entries that are no longer needed.
 
 ## Consequences

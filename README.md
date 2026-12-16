@@ -119,7 +119,7 @@ A separate entry point, so `import 'marklassian'` doesn't load ajv. It exports:
 - `assertValidAdf(doc)`: throws `Invalid ADF:` followed by up to 10 violations.
 - The types `AdfDoc`, `AdfNode` and `AdfViolation`.
 
-Confluence writes some ADF the published schema rejects. The validator skips a short, hard-coded list of these known violations (see `lib/known-violations.ts`), and reports everything else. Today the list has one entry: an `annotation` (inline comment) mark on a `date`, `emoji` or `status` node. Each skipped mark is still checked against the `annotation` mark's own schema definition. See [ADR 003](docs/adr/003-own-validation-and-the-known-violations-list.md).
+Confluence writes some ADF the published schema rejects. The validator skips a short, hard-coded list of these known violations (see `lib/known-violations.ts`), and reports everything else. Today the list has two entries: the `__fileMimeType`, `__fileName` and `__fileSize` attributes on a `media` node, and an `annotation` (inline comment) mark on a `date`, `emoji` or `status` node. Each skipped attribute is still checked for its JSON type, and each skipped mark against the `annotation` mark's own schema definition. See [ADR 003](docs/adr/003-own-validation-and-the-known-violations-list.md).
 
 ### Types
 
