@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.0
+
+### New Features
+
+- A second known violation: Confluence adds `__fileMimeType`, `__fileName` and `__fileSize` attributes to `media` nodes when a page is saved through the REST API. The validator skips them, but still reports any that has the wrong JSON type. `__fileMimeType` and `__fileName` must be strings, and `__fileSize` must be a number. Any other attribute on a `media` node is still checked by the schema. See ADR 003
+
 ## 2.1.0
 
 ### New Features
