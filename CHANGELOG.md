@@ -4,7 +4,7 @@
 
 ### New Features
 
-- A second known violation: the `__fileMimeType`, `__fileName` and `__fileSize` attributes that Confluence adds to `media` nodes when a page is saved through the REST API. The validator skips them, and still reports one with the wrong JSON type (a string, a string and a number respectively). Any other attribute on a `media` node is still checked by the schema. `KnownViolation` is now a union with a `kind` of `"mark"` or `"attrs"`. See ADR 003
+- A second known violation: Confluence adds `__fileMimeType`, `__fileName` and `__fileSize` attributes to `media` nodes when a page is saved through the REST API. The validator skips them, but still reports any that has the wrong JSON type. `__fileMimeType` and `__fileName` must be strings, and `__fileSize` must be a number. Any other attribute on a `media` node is still checked by the schema. See ADR 003
 
 ## 2.1.0
 

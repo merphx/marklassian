@@ -280,3 +280,55 @@ test("adfViolations does not mutate its input", (t) => {
   t.deepEqual(example, before);
   t.notDeepEqual(stripped.doc, before);
 });
+
+test("file metadata on a mediaInline node is still reported by the schema", (t) => {
+  const doc: AdfDoc = {
+    type: "doc",
+    version: 1,
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "mediaInline",
+            attrs: { __fileSize: 1, collection: "c", id: "i", type: "file" },
+          },
+        ],
+      },
+    ],
+  };
+  t.deepEqual(adfViolations(doc), [
+    {
+      message:
+        "mediaInline node: attrs must NOT have additional properties (__fileSize)",
+      pointer: "/content/0/content/0",
+    },
+  ]);
+});
+
+test("a media node with a valid __fileSize but no id is still reported", (t) => {
+  t.deepEqual(
+    adfViolations({
+      type: "doc",
+      version: 1,
+      content: [
+        {
+          type: "mediaSingle",
+          attrs: { layout: "center" },
+          content: [
+            {
+              type: "media",
+              attrs: { __fileSize: 1, collection: "c", type: "file" },
+            },
+          ],
+        },
+      ],
+    }),
+    [
+      {
+        message: "media node: attrs must have required property 'id'",
+        pointer: "/content/0/content/0",
+      },
+    ],
+  );
+});
