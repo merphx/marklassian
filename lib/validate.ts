@@ -6,6 +6,7 @@
  */
 import type { ErrorObject } from "ajv";
 import Ajv4 from "ajv-draft-04";
+import { stripKnownViolations } from "./known-violations.js";
 import adfFullSchema from "./adf-schema.json" with { type: "json" };
 
 export type AdfDoc = { content: unknown[]; type: "doc"; version: 1 };
@@ -19,12 +20,13 @@ export type AdfViolation = { message: string; pointer: string };
 const MAX_LISTED = 10;
 
 const Ajv = Ajv4 as unknown as typeof Ajv4.default;
-const ajv = new Ajv({ strict: false });
+export const ajv = new Ajv({ strict: false });
 const validateAdfDoc = ajv.compile(adfFullSchema);
 
 type Validator = ReturnType<typeof ajv.compile>;
-const definitions = (adfFullSchema as { definitions: Record<string, unknown> })
-  .definitions;
+export const definitions = (
+  adfFullSchema as { definitions: Record<string, unknown> }
+).definitions;
 const nodeValidators = new Map<string, Validator | null>();
 
 /** Variant suffixes the schema appends to a node's base name (e.g. expand_root_only_node). */
@@ -84,8 +86,11 @@ function anyOf(checks: Validator[]): Validator {
   return combined;
 }
 
-/** First schema complaint in plain words, preferring a concrete keyword over anyOf/oneOf wrappers. */
-function firstComplaint(type: string, errors: ErrorObject[]): string {
+/** The first concrete schema error (not an anyOf/oneOf/if/$ref wrapper) as a path and message. */
+export function describeFirstError(errors: ErrorObject[]): {
+  message: string;
+  where: string | undefined;
+} {
   const e =
     errors.find((x) => !["anyOf", "oneOf", "if", "$ref"].includes(x.keyword)) ??
     errors[0];
@@ -94,7 +99,13 @@ function firstComplaint(type: string, errors: ErrorObject[]): string {
     e?.keyword === "additionalProperties"
       ? ` (${String((e.params as { additionalProperty?: string }).additionalProperty)})`
       : "";
-  return `${type} node: ${where ? `${where} ` : ""}${e?.message ?? "schema violation"}${extra}`;
+  return { message: `${e?.message ?? "schema violation"}${extra}`, where };
+}
+
+/** First schema complaint in plain words, preferring a concrete keyword over anyOf/oneOf wrappers. */
+function firstComplaint(type: string, errors: ErrorObject[]): string {
+  const { message, where } = describeFirstError(errors);
+  return `${type} node: ${where ? `${where} ` : ""}${message}`;
 }
 
 /** Walks bottom-up: a node is reported only when it fails its own definition and no descendant does. */
@@ -122,6 +133,13 @@ function deepestFailures(
  * but no node localises it, returns one violation at the schema's own instance path (`/` for the root).
  */
 export function adfViolations(doc: unknown): AdfViolation[] {
+  const { doc: stripped, violations: markViolations } =
+    stripKnownViolations(doc);
+  return [...structuralViolations(stripped), ...markViolations];
+}
+
+/** The document-wide check, without the known-violation handling. */
+function structuralViolations(doc: unknown): AdfViolation[] {
   if (validateAdfDoc(doc)) return [];
   const found: AdfViolation[] = [];
   deepestFailures(doc as AdfNode, "", found);
