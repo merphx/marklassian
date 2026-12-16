@@ -1,6 +1,7 @@
 import anyTest, { type TestFn } from "ava";
 import {
   type AdfNode,
+  type AdfViolation,
   adfSchemaMessages,
   adfViolations,
   assertValidAdf,
@@ -37,10 +38,13 @@ test("returns no violations for a valid document", (t) => {
 });
 
 test("reports a listItem with a text child at its own pointer", (t) => {
-  const found = adfViolations(doc(badItem()));
-  t.is(found.length, 1);
-  t.is(found[0]?.pointer, "/content/0/content/0");
-  t.true(found[0]?.message.includes("listItem"));
+  t.deepEqual(adfViolations(doc(badItem())), [
+    {
+      message:
+        "listItem node: content.0 must NOT have additional properties (text)",
+      pointer: "/content/0/content/0",
+    },
+  ]);
 });
 
 test("reports a taskItem without localId", (t) => {
@@ -55,20 +59,24 @@ test("reports a taskItem without localId", (t) => {
       },
     ],
   });
-  t.true(
-    adfViolations(bad)
-      .map((f) => f.message)
-      .join("\n")
-      .includes("localId"),
-  );
+  t.deepEqual(adfViolations(bad), [
+    {
+      message: "taskItem node: attrs must have required property 'localId'",
+      pointer: "/content/0/content/0",
+    },
+  ]);
 });
 
 test("reports an unknown node type at its parent", (t) => {
-  const found = adfViolations(
-    doc({ type: "paragraph", content: [{ type: "bogus" }] }),
+  t.deepEqual(
+    adfViolations(doc({ type: "paragraph", content: [{ type: "bogus" }] })),
+    [
+      {
+        message: "paragraph node: content.0 must have required property 'text'",
+        pointer: "/content/0",
+      },
+    ],
   );
-  t.is(found.length, 1);
-  t.is(found[0]?.pointer, "/content/0");
 });
 
 test("adfSchemaMessages returns messages only", (t) => {
@@ -92,27 +100,44 @@ test("assertValidAdf lists the first 10 violations then a count of the rest", (t
     ),
   );
   const lines = thrownMessage(() => assertValidAdf(bad)).split("\n");
-  t.true(lines[0]?.startsWith("Invalid ADF:"));
-  t.is(lines.filter((l) => l.startsWith("/content/")).length, 10);
-  t.is(lines.at(-1), "... and 2 more");
+  t.deepEqual(lines, [
+    "Invalid ADF:",
+    ...Array.from(
+      { length: 10 },
+      (_, i) =>
+        `/content/${i}: paragraph node: content.0 must have required property 'text'`,
+    ),
+    "... and 2 more",
+  ]);
 });
 
 test("assertValidAdf does not repeat the prefix when no node localises the failure", (t) => {
   const message = thrownMessage(() => assertValidAdf({ type: "paragraph" }));
-  t.true(message.startsWith("Invalid ADF:\n/: "));
-  t.is(message.match(/Invalid ADF/g)?.length, 1);
+  t.is(message, "Invalid ADF:\n/: must have required property 'version'");
 });
 
-const malformed: [string, unknown][] = [
-  ["null", null],
-  ['"x"', "x"],
-  ["{}", {}],
-  ["non-array content", { type: "doc", version: 1, content: {} }],
-  ["a null child", { type: "doc", version: 1, content: [null] }],
+const malformed: [string, unknown, AdfViolation[]][] = [
+  ["null", null, [{ message: "must be object", pointer: "/" }]],
+  ['"x"', "x", [{ message: "must be object", pointer: "/" }]],
+  [
+    "{}",
+    {},
+    [{ message: "must have required property 'version'", pointer: "/" }],
+  ],
+  [
+    "non-array content",
+    { type: "doc", version: 1, content: {} },
+    [{ message: "doc node: content must be array", pointer: "" }],
+  ],
+  [
+    "a null child",
+    { type: "doc", version: 1, content: [null] },
+    [{ message: "doc node: content.0 must be object", pointer: "" }],
+  ],
 ];
-for (const [name, input] of malformed) {
+for (const [name, input, expected] of malformed) {
   test(`malformed input ${name} returns violations without throwing`, (t) => {
-    t.true(adfViolations(input).length > 0);
+    t.deepEqual(adfViolations(input), expected);
   });
 }
 
@@ -130,11 +155,11 @@ const codeBlock = (): AdfNode => ({
 });
 const pointers = (d: AdfNode) => adfViolations(d).map((v) => v.pointer);
 
-test("accepts a breakout expand directly under doc", (t) => {
+test("smoke: accepts a breakout expand directly under doc", (t) => {
   t.deepEqual(adfViolations(doc(expand())), []);
 });
 
-test("accepts a breakout codeBlock directly under doc", (t) => {
+test("smoke: accepts a breakout codeBlock directly under doc", (t) => {
   t.deepEqual(adfViolations(doc(codeBlock())), []);
 });
 
@@ -154,7 +179,7 @@ test("reports only the invalid paragraph beside a breakout codeBlock", (t) => {
   t.deepEqual(pointers(doc(codeBlock(), badPara())), ["/content/1"]);
 });
 
-test("rejects a breakout expand inside a layoutColumn with one whole-document violation", (t) => {
+test("a breakout expand inside a layoutColumn is reported at the layoutColumn", (t) => {
   const bad = doc({
     type: "layoutSection",
     content: [
@@ -162,7 +187,13 @@ test("rejects a breakout expand inside a layoutColumn with one whole-document vi
       { type: "layoutColumn", attrs: { width: 50 }, content: [para("y")] },
     ],
   });
-  t.is(adfViolations(bad).length, 1);
+  t.deepEqual(adfViolations(bad), [
+    {
+      message:
+        "layoutColumn node: content.0 must NOT have additional properties (marks)",
+      pointer: "/content/0/content/0",
+    },
+  ]);
 });
 
 test("still rejects a breakout expand inside a table cell", (t) => {
@@ -175,19 +206,25 @@ test("still rejects a breakout expand inside a table cell", (t) => {
       },
     ],
   });
-  t.true(adfViolations(bad).length > 0);
+  t.deepEqual(adfViolations(bad), [
+    {
+      message:
+        "tableCell node: content.0.type must be equal to one of the allowed values",
+      pointer: "/content/0/content/0/content/0",
+    },
+  ]);
 });
 
-test("a bad media is reported as a media node at its own pointer", (t) => {
+test("a bad media is reported as a media node at its own pointer and guards against prefix matching", (t) => {
   const bad = doc({
     type: "mediaSingle",
     attrs: { layout: "center" },
     content: [{ type: "media", attrs: { type: "bogus" } }],
   });
-  const found = adfViolations(bad);
-  t.deepEqual(
-    found.map((f) => f.pointer),
-    ["/content/0/content/0"],
-  );
-  t.true(found[0]?.message.startsWith("media node:"));
+  t.deepEqual(adfViolations(bad), [
+    {
+      message: "media node: attrs must have required property 'id'",
+      pointer: "/content/0/content/0",
+    },
+  ]);
 });

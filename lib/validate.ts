@@ -46,8 +46,9 @@ const VARIANT_SUFFIXES = [
  * listItem) and `<variant>` is one of VARIANT_SUFFIXES. Variants include root-only forms such as
  * `expand_root_only_node` (a `breakout` mark directly under `doc`). Only listed suffixes count, so
  * `media` never picks up `media_single_node` or `media_group_node`. This is looser than the schema, which
- * allows a root-only variant only at document level; the whole-document check in `adfViolations` still
- * rejects a misplaced one. Types with no definition (unknown or invented types) have no validator: their
+ * allows a root-only variant only at document level. A misplaced root-only node is rejected by its parent's
+ * per-node check, at the parent's pointer, or by the whole-document fallback in `adfViolations` when no
+ * node fails. Types with no definition (unknown or invented types) have no validator: their
  * parent fails instead, and the whole-document check is the fallback.
  */
 function validatorFor(type: string): Validator | null {
