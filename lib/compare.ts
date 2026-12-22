@@ -15,6 +15,11 @@ function stripAttrs(
   if (!LOCAL_ID_KEPT.has(type as string)) delete out.localId;
   if (type === "orderedList" && out.order === 1) delete out.order;
   if (type === "codeBlock" && out.language === "text") delete out.language;
+  if (type === "media") {
+    for (const key of Object.keys(out)) {
+      if (key.startsWith("__")) delete out[key];
+    }
+  }
   return out;
 }
 
@@ -43,7 +48,8 @@ function normaliseValue(value: unknown): unknown {
 /**
  * Returns a deep copy of `doc` under the design's comparison rule: two documents are
  * equal when they deep-equal after removing `localId` on every node except `taskList`
- * and `taskItem`, `order: 1` on `orderedList`, and `language: "text"` on `codeBlock`.
+ * and `taskItem`, `order: 1` on `orderedList`, `language: "text"` on `codeBlock`,
+ * and attributes whose key starts with `__` on `media`.
  * An `attrs` object left empty by that removal is dropped. Never mutates or throws.
  */
 export function normaliseForComparison(

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- `rendersSame` and `normaliseForComparison` now ignore attributes whose name starts with `__` on `media` nodes, such as `__fileName`, `__fileMimeType` and `__fileSize`. Confluence can add them to one copy of a page, such as its editor draft, and leave them off another, such as the published body. They don't change how the page renders
+
 ## 2.2.0
 
 ### New Features
