@@ -113,3 +113,32 @@ test("an attrs object emptied by removal is dropped", (t) => {
     [{ type: "paragraph" }],
   );
 });
+
+test("media attrs starting with __ are ignored", (t) => {
+  const bare = {
+    type: "media",
+    attrs: { id: "a", type: "file", collection: "c" },
+  };
+  const draft = {
+    type: "media",
+    attrs: {
+      ...bare.attrs,
+      __fileName: "a.png",
+      __fileMimeType: "image/png",
+      __fileSize: 12,
+    },
+  };
+  expectSame(t, doc(bare as any), doc(draft as any));
+  t.false(
+    rendersSame(
+      doc(bare as any),
+      doc({ ...draft, attrs: { ...draft.attrs, id: "b" } } as any),
+    ),
+  );
+  t.false(
+    rendersSame(
+      doc(bare as any),
+      doc({ ...draft, attrs: { ...draft.attrs, alt: "x" } } as any),
+    ),
+  );
+});
