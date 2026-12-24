@@ -407,7 +407,10 @@ function renderSegments(segments: Segment[]): AdfNode[] {
   return segments.flatMap((segment, i): AdfNode[] => {
     if (segment.kind === "block") return segment.nodes;
     if (segment.kind === "image") return [createMediaNode(segment.token)];
-    let content: AdfNode[] | null = inlineToAdf(segment.tokens);
+    let content: AdfNode[] | null = inlineToAdf(segment.tokens, {
+      end: i === segments.length - 1,
+      start: i === 0,
+    });
     if (segments[i - 1]?.kind === "block")
       content = trimParagraphEdge(content, "start");
     if (content && segments[i + 1]?.kind === "block")
@@ -665,7 +668,10 @@ function sameMarks(a?: AdfMark[], b?: AdfMark[]): boolean {
  * merged, so text split by escapes (`a\*b`) comes back as one node; nodes from
  * an `<adf>` tag are kept as written.
  */
-function inlineToAdf(tokens?: RelaxedToken[]): AdfNode[] {
+function inlineToAdf(
+  tokens?: RelaxedToken[],
+  edges = { end: true, start: true },
+): AdfNode[] {
   if (!tokens) return [];
   const out: AdfNode[] = [];
   for (const node of tokens.flatMap((t) => resolveInlineToken(t))) {
@@ -683,6 +689,39 @@ function inlineToAdf(tokens?: RelaxedToken[]): AdfNode[] {
       out.push(node);
     }
   }
+  return trimInlineEdges(out, edges);
+}
+
+/**
+ * Applies CommonMark's whitespace stripping to converted inline content: the start and end of
+ * the content (when `edges` says so), and the spaces around a soft line break, go. Code-marked
+ * text and nodes from an `<adf>` tag are kept as written.
+ */
+function trimInlineEdges(
+  nodes: AdfNode[],
+  edges: { end: boolean; start: boolean },
+): AdfNode[] {
+  const plain = (n?: AdfNode) =>
+    n?.type === "text" &&
+    typeof n.text === "string" &&
+    !fromAdfTag.has(n) &&
+    !n.marks?.some((m) => m.type === "code");
+  const out: AdfNode[] = [];
+  nodes.forEach((node, i) => {
+    if (!plain(node)) {
+      out.push(node);
+      return;
+    }
+    let value = (node.text as string).replace(/[ \t]*\n[ \t]*/g, "\n");
+    if ((edges.start && i === 0) || nodes[i - 1]?.type === "hardBreak")
+      value = value.trimStart();
+    if (
+      (edges.end && i === nodes.length - 1) ||
+      nodes[i + 1]?.type === "hardBreak"
+    )
+      value = value.trimEnd();
+    if (value) out.push(value === node.text ? node : { ...node, text: value });
+  });
   return out;
 }
 
