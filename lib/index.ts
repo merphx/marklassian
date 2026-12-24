@@ -395,19 +395,31 @@ function trimParagraphEdge(
   const i = edge === "start" ? 0 : nodes.length - 1;
   const node = nodes[i];
   if (node?.type === "text" && typeof node.text === "string") {
-    const text = edge === "start" ? node.text.trimStart() : node.text.trimEnd();
+    const text =
+      edge === "start"
+        ? node.text.replace(/^[ \t]+/, "")
+        : node.text.replace(/[ \t]+$/, "");
     if (text) nodes[i] = { ...node, text };
     else nodes.splice(i, 1);
   }
   return nodes.length > 0 ? nodes : null;
 }
 
-/** Renders runs: text beside a lifted block loses the whitespace on that side. */
-function renderSegments(segments: Segment[]): AdfNode[] {
+/**
+ * Renders runs: text beside a lifted block loses the whitespace on that side. So does text
+ * beside an image, except in a table cell, which keeps the space after an image.
+ */
+function renderSegments(segments: Segment[], parent: Parent): AdfNode[] {
+  const trimBesideImage = parent !== "tableCell";
   return segments.flatMap((segment, i): AdfNode[] => {
     if (segment.kind === "block") return segment.nodes;
     if (segment.kind === "image") return [createMediaNode(segment.token)];
-    let content: AdfNode[] | null = inlineToAdf(segment.tokens);
+    const beside = (kind?: Segment["kind"]) =>
+      trimBesideImage && kind === "image";
+    let content: AdfNode[] | null = inlineToAdf(segment.tokens, {
+      end: i === segments.length - 1 || beside(segments[i + 1]?.kind),
+      start: i === 0 || beside(segments[i - 1]?.kind),
+    });
     if (segments[i - 1]?.kind === "block")
       content = trimParagraphEdge(content, "start");
     if (content && segments[i + 1]?.kind === "block")
@@ -421,7 +433,7 @@ function processParagraph(
   parent: Parent = "doc",
 ): AdfNode[] {
   if (!tokens) return [];
-  return renderSegments(segmentParagraph(tokens, parent));
+  return renderSegments(segmentParagraph(tokens, parent), parent);
 }
 
 function processListItem(item: RelaxedToken): AdfNode {
@@ -665,7 +677,10 @@ function sameMarks(a?: AdfMark[], b?: AdfMark[]): boolean {
  * merged, so text split by escapes (`a\*b`) comes back as one node; nodes from
  * an `<adf>` tag are kept as written.
  */
-function inlineToAdf(tokens?: RelaxedToken[]): AdfNode[] {
+function inlineToAdf(
+  tokens?: RelaxedToken[],
+  edges = { end: true, start: true },
+): AdfNode[] {
   if (!tokens) return [];
   const out: AdfNode[] = [];
   for (const node of tokens.flatMap((t) => resolveInlineToken(t))) {
@@ -683,6 +698,40 @@ function inlineToAdf(tokens?: RelaxedToken[]): AdfNode[] {
       out.push(node);
     }
   }
+  return trimInlineEdges(out, edges);
+}
+
+/**
+ * Applies CommonMark's whitespace stripping to converted inline content: spaces and tabs at the
+ * start and end of the content (when `edges` says so), beside a hard break, and around a soft
+ * line break go. Other Unicode spaces stay. Code-marked
+ * text and nodes from an `<adf>` tag are kept as written.
+ */
+function trimInlineEdges(
+  nodes: AdfNode[],
+  edges: { end: boolean; start: boolean },
+): AdfNode[] {
+  const plain = (n?: AdfNode) =>
+    n?.type === "text" &&
+    typeof n.text === "string" &&
+    !fromAdfTag.has(n) &&
+    !n.marks?.some((m) => m.type === "code");
+  const out: AdfNode[] = [];
+  nodes.forEach((node, i) => {
+    if (!plain(node)) {
+      out.push(node);
+      return;
+    }
+    let value = (node.text as string).replace(/[ \t]*\n[ \t]*/g, "\n");
+    if ((edges.start && i === 0) || nodes[i - 1]?.type === "hardBreak")
+      value = value.replace(/^[ \t]+/, "");
+    if (
+      (edges.end && i === nodes.length - 1) ||
+      nodes[i + 1]?.type === "hardBreak"
+    )
+      value = value.replace(/[ \t]+$/, "");
+    if (value) out.push(value === node.text ? node : { ...node, text: value });
+  });
   return out;
 }
 
