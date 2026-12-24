@@ -395,21 +395,30 @@ function trimParagraphEdge(
   const i = edge === "start" ? 0 : nodes.length - 1;
   const node = nodes[i];
   if (node?.type === "text" && typeof node.text === "string") {
-    const text = edge === "start" ? node.text.trimStart() : node.text.trimEnd();
+    const text =
+      edge === "start"
+        ? node.text.replace(/^[ \t]+/, "")
+        : node.text.replace(/[ \t]+$/, "");
     if (text) nodes[i] = { ...node, text };
     else nodes.splice(i, 1);
   }
   return nodes.length > 0 ? nodes : null;
 }
 
-/** Renders runs: text beside a lifted block loses the whitespace on that side. */
-function renderSegments(segments: Segment[]): AdfNode[] {
+/**
+ * Renders runs: text beside a lifted block loses the whitespace on that side. So does text
+ * beside an image, except in a table cell, which keeps the space after an image.
+ */
+function renderSegments(segments: Segment[], parent: Parent): AdfNode[] {
+  const trimBesideImage = parent !== "tableCell";
   return segments.flatMap((segment, i): AdfNode[] => {
     if (segment.kind === "block") return segment.nodes;
     if (segment.kind === "image") return [createMediaNode(segment.token)];
+    const beside = (kind?: Segment["kind"]) =>
+      trimBesideImage && kind === "image";
     let content: AdfNode[] | null = inlineToAdf(segment.tokens, {
-      end: i === segments.length - 1,
-      start: i === 0,
+      end: i === segments.length - 1 || beside(segments[i + 1]?.kind),
+      start: i === 0 || beside(segments[i - 1]?.kind),
     });
     if (segments[i - 1]?.kind === "block")
       content = trimParagraphEdge(content, "start");
@@ -424,7 +433,7 @@ function processParagraph(
   parent: Parent = "doc",
 ): AdfNode[] {
   if (!tokens) return [];
-  return renderSegments(segmentParagraph(tokens, parent));
+  return renderSegments(segmentParagraph(tokens, parent), parent);
 }
 
 function processListItem(item: RelaxedToken): AdfNode {
@@ -693,8 +702,9 @@ function inlineToAdf(
 }
 
 /**
- * Applies CommonMark's whitespace stripping to converted inline content: the start and end of
- * the content (when `edges` says so), and the spaces around a soft line break, go. Code-marked
+ * Applies CommonMark's whitespace stripping to converted inline content: spaces and tabs at the
+ * start and end of the content (when `edges` says so), beside a hard break, and around a soft
+ * line break go. Other Unicode spaces stay. Code-marked
  * text and nodes from an `<adf>` tag are kept as written.
  */
 function trimInlineEdges(
@@ -714,12 +724,12 @@ function trimInlineEdges(
     }
     let value = (node.text as string).replace(/[ \t]*\n[ \t]*/g, "\n");
     if ((edges.start && i === 0) || nodes[i - 1]?.type === "hardBreak")
-      value = value.trimStart();
+      value = value.replace(/^[ \t]+/, "");
     if (
       (edges.end && i === nodes.length - 1) ||
       nodes[i + 1]?.type === "hardBreak"
     )
-      value = value.trimEnd();
+      value = value.replace(/[ \t]+$/, "");
     if (value) out.push(value === node.text ? node : { ...node, text: value });
   });
   return out;

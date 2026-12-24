@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.2
+
+### Changes
+
+- `markdownToAdf` strips spaces and tabs at the start and end of a paragraph or list item, beside line breaks and beside an image, as CommonMark does, so they no longer round-trip as `<adf>` tags. Text after an image in a table cell keeps its leading space. Code-marked text and other Unicode spaces, such as a non-breaking space, are kept
+
 ## 2.2.1
 
 ### Changes

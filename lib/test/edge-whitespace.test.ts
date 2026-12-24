@@ -77,3 +77,18 @@ test("adfToMarkdown still lifts a text node with a trailing space", (t) => {
   } as never);
   t.true(md.includes("<adf>"));
 });
+
+test("text beside an image loses its edge spaces", (t) => {
+  const adf = markdownToAdf("a ![i](u) b");
+  const texts = JSON.stringify(adf).match(/"text":"[^"]*"/g);
+  t.deepEqual(texts, ['"text":"a"', '"text":"b"']);
+  const lifted = adfToMarkdown(adf).match(/<adf>[\s\S]*?<\/adf>/g);
+  t.is(lifted?.length, 1);
+  t.true(lifted?.[0].includes('"mediaSingle"'));
+});
+
+test("a trailing non-breaking space is kept", (t) => {
+  t.deepEqual(markdownToAdf("a\u00a0").content, [
+    { type: "paragraph", content: [text("a\u00a0")] },
+  ]);
+});
